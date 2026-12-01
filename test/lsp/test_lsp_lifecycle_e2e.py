@@ -143,7 +143,6 @@ def test_exit_without_shutdown_exits_nonzero() -> None:
         assert rc != 0
 
 
-@pytest.mark.skip("Not reliably implemented")
 def test_compiled_module_definition_and_hover_from_source(
     tmp_path: Path,
 ) -> None:

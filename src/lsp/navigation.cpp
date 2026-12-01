@@ -341,7 +341,7 @@ static const slang::token* find_token_at(const std::vector<slang::token>& tokens
         std::size_t start_col = (tok.location.col > 0) ? (tok.location.col - 1) : 0;
         std::size_t end_col = start_col + tok.s.size();
 
-        if(line == pos.line && start_col <= pos.character && pos.character <= end_col)
+        if(line == pos.line && start_col <= pos.character && pos.character < end_col)
         {
             return &tok;
         }
@@ -377,6 +377,66 @@ std::optional<lsp_location> find_definition(
     }
 
     const std::string& target_name = tok->s;
+    std::optional<std::pair<std::string, std::string>> qualified_target;
+    const auto& tokens = stream.data();
+    for(std::size_t i = 0; i < tokens.size(); ++i)
+    {
+        if(&tokens[i] == tok)
+        {
+            if(i >= 2
+               && tokens[i - 1].s == "::"
+               && tokens[i - 2].type == slang::token_type::identifier)
+            {
+                qualified_target = {tokens[i - 2].s, target_name};
+            }
+            break;
+        }
+    }
+
+    if(qualified_target.has_value())
+    {
+        slang::file_manager file_manager;
+        configure_search_paths(file_manager, uri, searchPaths);
+        if(auto loc = resolve_module_source_path(file_manager, qualified_target->first))
+        {
+            std::ifstream source_file(*loc, std::ios::binary);
+            std::string module_source{
+              std::istreambuf_iterator<char>(source_file),
+              std::istreambuf_iterator<char>()};
+            if(!module_source.empty())
+            {
+                slang::token_stream module_stream;
+                try
+                {
+                    module_stream = slang::lexer::lex(module_source);
+                }
+                catch(...)
+                {
+                    module_stream = {};
+                }
+
+                for(const auto& module_token: module_stream.data())
+                {
+                    if(module_token.type == slang::token_type::identifier
+                       && module_token.s == qualified_target->second)
+                    {
+                        std::size_t line = module_token.location.line > 0
+                                             ? module_token.location.line - 1
+                                             : 0;
+                        std::size_t col = module_token.location.col > 0
+                                            ? module_token.location.col - 1
+                                            : 0;
+                        return lsp_location{
+                          .uri = file_uri_from_path(*loc),
+                          .range = lsp_range{
+                            .start = {.line = line, .character = col},
+                            .end = {.line = line,
+                                    .character = col + module_token.s.size()}}};
+                    }
+                }
+            }
+        }
+    }
 
     std::shared_ptr<slang::ast::expression> root;
     try
@@ -651,6 +711,16 @@ std::optional<lsp_location> find_definition(
                 {
                     return expr;
                 }
+                const std::string qualified_name = call->get_qualified_callee_name();
+                if(qualified_name == target_name
+                   || qualified_name.ends_with(std::format("::{}", target_name)))
+                {
+                    const auto call_line = call->get_location().line;
+                    if(call_line > 0 && call_line - 1 == pos.line)
+                    {
+                        return expr;
+                    }
+                }
             }
             if(expr->get_id() == ast::node_identifier::access_expression)
             {
@@ -686,6 +756,22 @@ std::optional<lsp_location> find_definition(
 
         if(const auto* target_expr = find_expr(root.get(), find_expr))
         {
+            if(target_expr->is_call_expression())
+            {
+                const auto* call = static_cast<const ast::call_expression*>(target_expr);
+                const std::string qualified_name = call->get_qualified_callee_name();
+                const auto sep = qualified_name.rfind("::");
+                if(sep != std::string::npos)
+                {
+                    const std::string mod_name = qualified_name.substr(0, sep);
+                    const std::string sym_name = qualified_name.substr(sep + 2);
+                    if(auto loc = search_module_source(mod_name, sym_name, {}))
+                    {
+                        return loc;
+                    }
+                }
+            }
+
             if(target_expr->get_id() == ast::node_identifier::access_expression)
             {
                 const auto* access = target_expr->as_access_expression();
@@ -693,6 +779,17 @@ std::optional<lsp_location> find_definition(
                 if(rhs && rhs->is_named_expression() && access->get_left_expression())
                 {
                     const std::string field_name = rhs->as_named_expression()->get_name();
+                    if(access->get_left_expression()->is_named_expression())
+                    {
+                        const auto* lhs = access->get_left_expression()->as_named_expression();
+                        if(lhs)
+                        {
+                            if(auto loc = search_module_source(lhs->get_name(), field_name, {}))
+                            {
+                                return loc;
+                            }
+                        }
+                    }
                     if(const auto lhs_type = type_context.get_expression_type(*access->get_left_expression()))
                     {
                         if(const auto* si = type_context.get_struct_info(*lhs_type))
@@ -725,6 +822,27 @@ std::optional<lsp_location> find_definition(
                             return loc;
                         }
                     }
+                }
+            }
+        }
+
+        for(const auto& [symbol_id, symbol]: environment.symbol_table)
+        {
+            if(symbol.name != target_name)
+            {
+                continue;
+            }
+
+            const auto module = environment.symbol_table.find(symbol.declaring_module);
+            if(module != environment.symbol_table.end()
+               && !module->second.qualified_name.empty())
+            {
+                if(auto loc = search_module_source(
+                     module->second.qualified_name,
+                     symbol.name,
+                     {}))
+                {
+                    return loc;
                 }
             }
         }

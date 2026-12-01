@@ -513,6 +513,64 @@ std::optional<hover_item> find_hover_info(
 
         if(target->is_call_expression())
         {
+            const auto* call = static_cast<const ast::call_expression*>(target);
+            const std::string qualified_name = call->get_qualified_callee_name();
+            const auto sep = qualified_name.rfind("::");
+            if(sep != std::string::npos)
+            {
+                const std::string mod_name = qualified_name.substr(0, sep);
+                const std::string fn_name = qualified_name.substr(sep + 2);
+                if(const auto sl_path = resolve_module_source_path(file_manager, mod_name))
+                {
+                    std::ifstream sl_file(*sl_path, std::ios::binary);
+                    std::string mod_source{
+                      std::istreambuf_iterator<char>(sl_file),
+                      std::istreambuf_iterator<char>()};
+                    if(!mod_source.empty())
+                    {
+                        const std::string mod_uri = file_uri_from_path(*sl_path);
+                        diag::context mod_diag;
+                        mod_diag.register_file(mod_uri, mod_source);
+                        try
+                        {
+                            auto mod_tokens = slang::lexer::lex(mod_source);
+                            slang::parser mod_parser;
+                            mod_parser.parse(std::move(mod_tokens));
+                            if(auto mod_root = mod_parser.get_ast())
+                            {
+                                ld::context mod_loader{file_manager};
+                                sema::env mod_env;
+                                const_::env mod_consts;
+                                macro::env mod_macros;
+                                ty::context mod_types{mod_diag, mod_uri};
+                                co::context mod_col{mod_env};
+                                rs::context mod_res{
+                                  mod_env, mod_consts, mod_macros, mod_types, mod_diag, mod_uri};
+                                mod_root->collect_names(mod_col);
+                                mod_res.resolve_imports(mod_loader);
+                                mod_root->resolve_names(mod_res);
+                                mod_root->declare_types(mod_types, mod_env);
+                                mod_root->define_types(mod_types);
+                                mod_root->declare_functions(mod_types, mod_env);
+                                if(const auto* mod_fn = find_function_in_ast(mod_root.get(), fn_name))
+                                {
+                                    return hover_item{
+                                      .label = function_signature(*mod_fn, mod_types),
+                                      .detail = "function",
+                                      .kind = "function",
+                                      .definition = lsp_location{
+                                        .uri = mod_uri,
+                                        .range = lsp_range{}}};
+                                }
+                            }
+                        }
+                        catch(const std::exception&)
+                        {
+                        }
+                    }
+                }
+            }
+
             const auto symbol_id = target->get_symbol_id();
             if(symbol_id.has_value())
             {
