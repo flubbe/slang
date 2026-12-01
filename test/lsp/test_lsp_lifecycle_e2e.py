@@ -143,6 +143,83 @@ def test_exit_without_shutdown_exits_nonzero() -> None:
         assert rc != 0
 
 
+def test_document_formatting_returns_full_document_edit(
+    lsp: client.LspClient,
+    tmp_path: Path,
+) -> None:
+    uri = (tmp_path / "format.sl").as_uri()
+    source = "fn main()->void{let x:i32=1+2;} // 😀"
+    lsp.send_notification(
+        "textDocument/didOpen",
+        {"textDocument": {"uri": uri, "version": 1, "text": source}},
+    )
+    lsp.wait_for_diagnostics(timeout=2.0)
+
+    response = lsp.send_request(
+        "textDocument/formatting",
+        {
+            "textDocument": {"uri": uri},
+            "options": {"tabSize": 2, "insertSpaces": False},
+        },
+    )
+
+    assert "error" not in response
+    edits = response["result"]
+    assert len(edits) == 1
+    assert edits[0]["range"] == {
+        "start": {"line": 0, "character": 0},
+        "end": {
+            "line": 0,
+            "character": len(source.encode("utf-16-le")) // 2,
+        },
+    }
+    formatted = (
+        "fn main() -> void {\n"
+        "\tlet x: i32 = 1 + 2;\n"
+        "} // 😀\n"
+    )
+    assert edits[0]["newText"] == formatted
+
+    lsp.send_notification(
+        "textDocument/didChange",
+        {
+            "textDocument": {"uri": uri, "version": 2},
+            "contentChanges": [{"text": formatted}],
+        },
+    )
+    lsp.wait_for_diagnostics(timeout=2.0)
+    unchanged_response = lsp.send_request(
+        "textDocument/formatting",
+        {
+            "textDocument": {"uri": uri},
+            "options": {"tabSize": 2, "insertSpaces": False},
+        },
+    )
+    assert unchanged_response["result"] == []
+
+
+def test_document_formatting_reports_invalid_syntax(
+    lsp: client.LspClient,
+    tmp_path: Path,
+) -> None:
+    uri = (tmp_path / "invalid.sl").as_uri()
+    lsp.send_notification(
+        "textDocument/didOpen",
+        {"textDocument": {"uri": uri, "version": 1, "text": "fn main() {"}},
+    )
+    lsp.wait_for_diagnostics(timeout=2.0)
+
+    response = lsp.send_request(
+        "textDocument/formatting",
+        {
+            "textDocument": {"uri": uri},
+            "options": {"tabSize": 4, "insertSpaces": True},
+        },
+    )
+
+    assert response["error"]["code"] == -32603
+
+
 def test_compiled_module_definition_and_hover_from_source(
     tmp_path: Path,
 ) -> None:

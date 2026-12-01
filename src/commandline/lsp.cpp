@@ -8,6 +8,7 @@
  * \license Distributed under the MIT software license (see accompanying LICENSE.txt).
  */
 
+#include <algorithm>
 #include <cstdio>
 #include <iostream>
 #include <format>
@@ -22,6 +23,8 @@
 #include "lsp/hover.h"
 #include "lsp/completion.h"
 #include "lsp/signature_help.h"
+#include "formatter/formatter.h"
+#include "filemanager.h"
 #include "commandline.h"
 
 namespace slang::commandline
@@ -37,6 +40,64 @@ enum class server_state
     initialized,
     shutting_down
 };
+
+std::size_t utf16_length(std::string_view text)
+{
+    std::size_t length = 0;
+    for(std::size_t i = 0; i < text.size();)
+    {
+        const auto byte = static_cast<unsigned char>(text[i]);
+        if(byte < 0x80)
+        {
+            ++i;
+            ++length;
+        }
+        else if(byte < 0xF0)
+        {
+            i += byte < 0xE0 ? 2 : 3;
+            ++length;
+        }
+        else
+        {
+            i += 4;
+            length += 2;
+        }
+    }
+    return length;
+}
+
+std::string with_tabs_for_indentation(
+  std::string_view text,
+  std::size_t tab_size)
+{
+    std::string formatted;
+    formatted.reserve(text.size());
+    std::size_t line_start = 0;
+    while(line_start < text.size())
+    {
+        const auto line_end = text.find('\n', line_start);
+        const auto end = line_end == std::string_view::npos ? text.size() : line_end;
+        std::size_t indent_end = line_start;
+        while(indent_end < end && text[indent_end] == ' ')
+        {
+            ++indent_end;
+        }
+        const auto indent_size = indent_end - line_start;
+        formatted.append(indent_size / tab_size, '\t');
+        formatted.append(indent_size % tab_size, ' ');
+        formatted.append(text.substr(indent_end, end - indent_end));
+        if(line_end != std::string_view::npos)
+        {
+            formatted.push_back('\n');
+            line_start = line_end + 1;
+        }
+        else
+        {
+            break;
+        }
+    }
+    return formatted;
+}
 
 /** LSP server. */
 class lsp_server
@@ -112,7 +173,7 @@ class lsp_server
 
             // Advertise supported capabilities.
             std::string result =
-              R"({"capabilities":{"textDocumentSync":1,"documentSymbolProvider":true,"definitionProvider":true,"referencesProvider":true,"hoverProvider":true,"completionProvider":{"triggerCharacters":["."]},"signatureHelpProvider":{"triggerCharacters":["(",","]},"configurationProvider":true,"workspace":{"workspaceFolders":{"supported":true}}},"serverInfo":{"name":"slang-lsp","version":"0.1.0"}})";
+              R"({"capabilities":{"textDocumentSync":1,"documentSymbolProvider":true,"definitionProvider":true,"referencesProvider":true,"hoverProvider":true,"documentFormattingProvider":true,"completionProvider":{"triggerCharacters":["."]},"signatureHelpProvider":{"triggerCharacters":["(",","]},"configurationProvider":true,"workspace":{"workspaceFolders":{"supported":true}}},"serverInfo":{"name":"slang-lsp","version":"0.1.0"}})";
 
             transport.send_message(
               slang::lsp::make_response(*msg.id, result));
@@ -148,6 +209,10 @@ class lsp_server
         else if(msg.method == "textDocument/signatureHelp")
         {
             handle_signature_help(msg);
+        }
+        else if(msg.method == "textDocument/formatting")
+        {
+            handle_formatting(msg);
         }
         else if(msg.method == "workspace/didChangeConfiguration")
         {
@@ -435,6 +500,95 @@ class lsp_server
         auto sig = slang::lsp::get_signature_help(uri_str, doc->text, pos);
         transport.send_message(
           slang::lsp::make_response(*msg.id, slang::lsp::format_signature_help_result(sig)));
+    }
+
+    void handle_formatting(const slang::lsp::incoming_message& msg)
+    {
+        auto invalid_params = [&]
+        {
+            transport.send_message(
+              slang::lsp::make_error_response(
+                msg.id,
+                slang::lsp::error_code::invalid_params,
+                "Invalid textDocument/formatting parameters"));
+        };
+
+        if(!msg.params_json.has_value())
+        {
+            invalid_params();
+            return;
+        }
+
+        simdjson::dom::parser doc_parser;
+        auto result = doc_parser.parse(*msg.params_json);
+        if(result.error() != simdjson::error_code::SUCCESS)
+        {
+            invalid_params();
+            return;
+        }
+
+        auto uri = result["textDocument"]["uri"].get_string();
+        auto tab_size = result["options"]["tabSize"].get_int64();
+        auto insert_spaces = result["options"]["insertSpaces"].get_bool();
+        if(uri.error() != simdjson::error_code::SUCCESS
+           || tab_size.error() != simdjson::error_code::SUCCESS
+           || tab_size.value() <= 0
+           || insert_spaces.error() != simdjson::error_code::SUCCESS)
+        {
+            invalid_params();
+            return;
+        }
+
+        const std::string uri_str{uri.value()};
+        const auto* doc = docs.get(uri_str);
+        if(!doc)
+        {
+            invalid_params();
+            return;
+        }
+
+        slang::formatter::options format_options;
+        format_options.indent_size = static_cast<std::size_t>(tab_size.value());
+        slang::file_manager file_manager;
+        slang::formatter::source_formatter formatter{file_manager, format_options};
+        try
+        {
+            auto formatted = formatter.format_text(doc->text).first;
+
+            if(!insert_spaces.value())
+            {
+                formatted = with_tabs_for_indentation(formatted, format_options.indent_size);
+            }
+            if(formatted == doc->text)
+            {
+                transport.send_message(slang::lsp::make_response(*msg.id, "[]"));
+                return;
+            }
+
+            const auto last_newline = doc->text.find_last_of('\n');
+            const std::size_t end_line = last_newline == std::string::npos
+                                           ? 0
+                                           : static_cast<std::size_t>(
+                                               std::count(doc->text.begin(), doc->text.end(), '\n'));
+            const std::string_view last_line = last_newline == std::string::npos
+                                                 ? std::string_view{doc->text}
+                                                 : std::string_view{doc->text}.substr(last_newline + 1);
+            const std::size_t end_character = utf16_length(last_line);
+            const std::string edit = std::format(
+              R"([{{"range":{{"start":{{"line":0,"character":0}},"end":{{"line":{},"character":{}}}}},"newText":"{}"}}])",
+              end_line,
+              end_character,
+              slang::lsp::escape_json_string(formatted));
+            transport.send_message(slang::lsp::make_response(*msg.id, edit));
+        }
+        catch(const std::exception& error)
+        {
+            transport.send_message(
+              slang::lsp::make_error_response(
+                msg.id,
+                slang::lsp::error_code::internal_error,
+                std::format("Could not format document: {}", error.what())));
+        }
     }
 
     void handle_notification(const slang::lsp::incoming_message& msg)
