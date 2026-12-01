@@ -13,6 +13,7 @@
 #include <format>
 #include <fstream>
 #include <memory>
+#include <unordered_map>
 #include <vector>
 
 #include "compiler/ast/ast.h"
@@ -935,6 +936,149 @@ std::vector<lsp_location> find_references(
         }
     }
 
+    return result;
+}
+
+std::vector<lsp_location> find_rename_locations(
+  const std::string& uri,
+  const std::string& source,
+  lsp_position pos)
+{
+    slang::token_stream stream;
+    try
+    {
+        stream = slang::lexer::lex(source);
+    }
+    catch(...)
+    {
+        return {};
+    }
+
+    const auto* target_token = find_token_at(stream.data(), pos);
+    if(!target_token || target_token->type != slang::token_type::identifier)
+    {
+        return {};
+    }
+    const std::string target_name = target_token->s;
+
+    std::shared_ptr<ast::expression> root;
+    try
+    {
+        slang::parser parser;
+        parser.parse(stream);
+        root = parser.get_ast();
+    }
+    catch(...)
+    {
+        return {};
+    }
+    if(!root)
+    {
+        return {};
+    }
+
+    std::size_t declaration_count = 0;
+    auto count_declarations = [&](const ast::expression* expr, auto& self) -> void
+    {
+        if(!expr)
+        {
+            return;
+        }
+
+        const auto id = expr->get_id();
+        if(id == ast::node_identifier::function_expression)
+        {
+            const auto* function = static_cast<const ast::function_expression*>(expr);
+            if(const auto* prototype = function->get_prototype())
+            {
+                if(prototype->get_name() == target_name)
+                {
+                    ++declaration_count;
+                }
+                for(const auto& arg: prototype->get_args())
+                {
+                    if(std::get<0>(arg).s == target_name)
+                    {
+                        ++declaration_count;
+                    }
+                }
+            }
+        }
+        else if(id == ast::node_identifier::struct_definition_expression)
+        {
+            const auto* structure =
+              static_cast<const ast::struct_definition_expression*>(expr);
+            if(structure->get_name() == target_name)
+            {
+                ++declaration_count;
+            }
+            for(const auto* child: structure->get_children())
+            {
+                if(child && child->is_named_expression()
+                   && child->as_named_expression()->get_name() == target_name)
+                {
+                    ++declaration_count;
+                }
+            }
+        }
+        else if(id == ast::node_identifier::variable_declaration_expression
+                || id == ast::node_identifier::constant_declaration_expression)
+        {
+            const auto* declaration = expr->as_named_expression();
+            if(declaration && declaration->get_name() == target_name)
+            {
+                ++declaration_count;
+            }
+        }
+
+        for(const auto* child: expr->get_children())
+        {
+            self(child, self);
+        }
+    };
+    count_declarations(root.get(), count_declarations);
+    if(declaration_count != 1)
+    {
+        return {};
+    }
+
+    return find_references(uri, source, pos, true);
+}
+
+std::string format_rename_result(
+  const std::vector<lsp_location>& locations,
+  std::string_view new_name)
+{
+    std::string result{"{\"changes\":{"};
+    std::unordered_map<std::string, std::vector<const lsp_location*>> locations_by_uri;
+    for(const auto& location: locations)
+    {
+        locations_by_uri[location.uri].push_back(&location);
+    }
+
+    bool first_uri = true;
+    for(const auto& [uri, uri_locations]: locations_by_uri)
+    {
+        if(!first_uri)
+        {
+            result += ",";
+        }
+        first_uri = false;
+        result += std::format("\"{}\":[", escape_json_string(uri));
+        for(std::size_t i = 0; i < uri_locations.size(); ++i)
+        {
+            if(i > 0)
+            {
+                result += ",";
+            }
+            result += std::format(
+              "{{\"range\":{},\"newText\":\"{}\"}}",
+              format_range(uri_locations[i]->range),
+              escape_json_string(new_name));
+        }
+        result += "]";
+    }
+    result += "}}";
     return result;
 }
 

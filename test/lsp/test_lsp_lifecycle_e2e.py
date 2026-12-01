@@ -117,6 +117,100 @@ def test_navigation_symbols_definition_references_e2e(
     assert len(ref_resp["result"]) >= 2
 
 
+def test_rename_updates_local_declaration_and_references(
+    lsp: client.LspClient,
+    tmp_path: Path,
+) -> None:
+    uri = (tmp_path / "rename.sl").as_uri()
+    source = (
+        "fn helper(a: i32) -> i32 { return a; }\n"
+        "fn main() -> i32 { return helper(1); }\n"
+    )
+    lsp.send_notification(
+        "textDocument/didOpen",
+        {"textDocument": {"uri": uri, "version": 1, "text": source}},
+    )
+    lsp.wait_for_diagnostics(timeout=2.0)
+
+    response = lsp.send_request(
+        "textDocument/rename",
+        {
+            "textDocument": {"uri": uri},
+            "position": {"line": 1, "character": 29},
+            "newName": "calculate",
+        },
+    )
+
+    assert "error" not in response
+    edits = response["result"]["changes"][uri]
+    assert len(edits) == 2
+    assert [edit["newText"] for edit in edits] == ["calculate", "calculate"]
+    assert {edit["range"]["start"]["line"] for edit in edits} == {0, 1}
+
+
+def test_rename_rejects_invalid_identifier(
+    lsp: client.LspClient,
+    tmp_path: Path,
+) -> None:
+    uri = (tmp_path / "rename_invalid.sl").as_uri()
+    source = "fn helper() -> void {}\n"
+    lsp.send_notification(
+        "textDocument/didOpen",
+        {"textDocument": {"uri": uri, "version": 1, "text": source}},
+    )
+    lsp.wait_for_diagnostics(timeout=2.0)
+
+    response = lsp.send_request(
+        "textDocument/rename",
+        {
+            "textDocument": {"uri": uri},
+            "position": {"line": 0, "character": 3},
+            "newName": "not-valid",
+        },
+    )
+
+    assert response["error"]["code"] == -32602
+
+    keyword_response = lsp.send_request(
+        "textDocument/rename",
+        {
+            "textDocument": {"uri": uri},
+            "position": {"line": 0, "character": 3},
+            "newName": "fn",
+        },
+    )
+    assert keyword_response["error"]["code"] == -32602
+
+
+def test_rename_returns_no_edit_for_ambiguous_same_document_name(
+    lsp: client.LspClient,
+    tmp_path: Path,
+) -> None:
+    uri = (tmp_path / "rename_ambiguous.sl").as_uri()
+    source = (
+        "fn helper() -> i32 { return 1; }\n"
+        "fn other() -> i32 { let helper: i32 = 2; return helper; }\n"
+        "fn main() -> i32 { return helper(); }\n"
+    )
+    lsp.send_notification(
+        "textDocument/didOpen",
+        {"textDocument": {"uri": uri, "version": 1, "text": source}},
+    )
+    lsp.wait_for_diagnostics(timeout=2.0)
+
+    response = lsp.send_request(
+        "textDocument/rename",
+        {
+            "textDocument": {"uri": uri},
+            "position": {"line": 2, "character": 29},
+            "newName": "calculate",
+        },
+    )
+
+    assert "error" not in response
+    assert response["result"] is None
+
+
 def test_shutdown_rejects_subsequent_request_and_exits_zero() -> None:
     exe = Path(client.get_exe_path()).absolute()
     with client.LspClient.launch_server(exe) as server:

@@ -107,6 +107,22 @@ std::vector<lsp_location> find_references(
   bool include_declaration);
 
 /**
+ * Find same-document rename locations when the identifier has one declaration.
+ * Ambiguous names return an empty result rather than risking incorrect edits.
+ */
+std::vector<lsp_location> find_rename_locations(
+  const std::string& uri,
+  const std::string& source,
+  lsp_position pos);
+
+/**
+ * Serialize rename edits for the provided locations.
+ */
+std::string format_rename_result(
+  const std::vector<lsp_location>& locations,
+  std::string_view new_name);
+
+/**
  * Serialize references result to a JSON result string.
  */
 std::string format_references_result(const std::vector<lsp_location>& locations);
