@@ -38,8 +38,9 @@ struct completion_item
  * In a member-access context (the cursor sits right after a `.`), the
  * object expression to the left of the dot is type-checked and its struct
  * fields (or `length` for arrays) are offered, filtered by the partial
- * member prefix.  Otherwise all symbol names visible in the document are
- * offered, filtered by the identifier prefix at `pos`.
+ * member prefix. After a namespace separator (`::`), exported names from
+ * that module are offered. Otherwise all symbol names visible in the
+ * document are offered, filtered by the identifier prefix at `pos`.
  *
  * @param uri Document URI.
  * @param source Document source code.

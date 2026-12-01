@@ -211,7 +211,7 @@ class lsp_server
 
             // Advertise supported capabilities.
             std::string result =
-              R"({"capabilities":{"textDocumentSync":1,"documentSymbolProvider":true,"definitionProvider":true,"referencesProvider":true,"hoverProvider":true,"renameProvider":true,"documentFormattingProvider":true,"completionProvider":{"triggerCharacters":["."]},"signatureHelpProvider":{"triggerCharacters":["(",","]},"configurationProvider":true,"workspace":{"workspaceFolders":{"supported":true}}},"serverInfo":{"name":"slang-lsp","version":"0.1.0"}})";
+              R"({"capabilities":{"textDocumentSync":1,"documentSymbolProvider":true,"definitionProvider":true,"referencesProvider":true,"hoverProvider":true,"renameProvider":true,"documentFormattingProvider":true,"completionProvider":{"triggerCharacters":[".",":"]},"signatureHelpProvider":{"triggerCharacters":["(",","]},"configurationProvider":true,"workspace":{"workspaceFolders":{"supported":true}}},"serverInfo":{"name":"slang-lsp","version":"0.1.0"}})";
 
             transport.send_message(
               slang::lsp::make_response(*msg.id, result));
