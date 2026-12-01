@@ -50,6 +50,19 @@ TEST(hover, returns_signature_for_function)
     EXPECT_FALSE(hover->detail.empty());
 }
 
+TEST(hover, finds_symbol_after_non_bmp_character)
+{
+    const std::string source =
+      "fn main() -> i32 { let marker: str = \"\xf0\x9f\x98\x80\"; let value: i32 = 1; return value; }\n";
+    const auto offset = source.find("value;");
+    const auto pos = slang::lsp::offset_to_position(source, offset);
+
+    const auto hover =
+      slang::lsp::find_hover_info("file:///test.sl", source, pos);
+    ASSERT_TRUE(hover.has_value());
+    EXPECT_EQ(hover->label, "value");
+}
+
 TEST(hover, returns_none_for_unknown_position)
 {
     std::string source = "const x: i32 = 42;";

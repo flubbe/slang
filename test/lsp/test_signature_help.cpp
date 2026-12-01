@@ -11,6 +11,7 @@
 #include <gtest/gtest.h>
 
 #include <sstream>
+#include <string_view>
 
 #include "../../src/lsp/signature_help.h"
 #include "../../src/lsp/navigation.h"
@@ -31,6 +32,20 @@ TEST(signature_help, detect_function_call)
     EXPECT_NO_THROW(
       slang::lsp::get_signature_help("file:///test.sl",
                                      source, pos));
+}
+
+TEST(signature_help, finds_call_after_non_bmp_character)
+{
+    const std::string source =
+      "fn call(value: i32) -> i32 { return value; }\n"
+      "fn main() -> i32 { let marker: str = \"\xf0\x9f\x98\x80\"; return call(1); }\n";
+    const auto offset = source.find("call(1)") + std::string_view{"call"}.size();
+    const auto pos = slang::lsp::offset_to_position(source, offset);
+
+    const auto sig =
+      slang::lsp::get_signature_help("file:///test.sl", source, pos);
+    ASSERT_TRUE(sig.has_value());
+    EXPECT_EQ(sig->label_detail, "call");
 }
 
 TEST(signature_help, empty_source_returns_none)

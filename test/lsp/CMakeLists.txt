@@ -56,6 +56,7 @@ add_lsp_gtest_executable(test_lsp_diagnostics
     ../../src/lsp/lsp_transport.cpp
     ../../src/lsp/json_rpc.cpp
     ../../src/lsp/diagnostics.cpp
+    ../../src/lsp/navigation.cpp
     ../../src/lsp/document_store.cpp
     test_diagnostics.cpp
 )

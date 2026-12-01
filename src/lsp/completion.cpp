@@ -62,37 +62,6 @@ bool is_ident_char(char c)
            || c == '_';
 }
 
-/** Convert a 0-based (line, character) LSP position to a byte offset in `source`. */
-std::size_t position_to_offset(
-  const std::string& source,
-  lsp_position pos)
-{
-    std::size_t line = 0;
-    std::size_t i = 0;
-    while(i < source.size() && line < pos.line)
-    {
-        if(source[i] == '\n')
-        {
-            ++line;
-        }
-        ++i;
-    }
-
-    if(line < pos.line)
-    {
-        return source.size();
-    }
-
-    std::size_t col = 0;
-    while(i < source.size() && col < pos.character && source[i] != '\n' && source[i] != '\r')
-    {
-        ++i;
-        ++col;
-    }
-
-    return i;
-}
-
 struct member_access_context
 {
     bool is_member_access{false};

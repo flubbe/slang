@@ -48,6 +48,7 @@ class LspClient:
         self.next_request_id: int = 1
         self.response_queue: deque[dict[str, Any]] = deque()
         self.notification_queue: deque[dict[str, Any]] = deque()
+        self.initialize_result: dict[str, Any] | None = None
         self._running: bool = True
         self._reader_thread: threading.Thread | None = None
 
@@ -173,6 +174,9 @@ class LspClient:
                 while self.response_queue:
                     msg = self.response_queue.popleft()
                     if msg.get("id") == init_id:
+                        result = msg.get("result")
+                        if isinstance(result, dict):
+                            self.initialize_result = result
                         self._send_init_notification()
                         return True
                     # Unrelated message — keep waiting.

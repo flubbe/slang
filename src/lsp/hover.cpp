@@ -52,6 +52,7 @@ namespace
 
 bool token_position_matches(
   const slang::token& tok,
+  std::string_view source,
   lsp_position pos)
 {
     if(tok.s.empty())
@@ -59,18 +60,18 @@ bool token_position_matches(
         return false;
     }
 
-    // Lexer locations are 1-based; LSP positions are 0-based.
-    const std::size_t line = (tok.location.line > 0) ? (tok.location.line - 1) : 0;
-    const std::size_t start_col = (tok.location.col > 0) ? (tok.location.col - 1) : 0;
-    const std::size_t end_col = start_col + tok.s.size();
+    const auto start = to_lsp_position(source, tok.location);
+    const auto start_offset = position_to_offset(source, start);
+    const auto end = offset_to_position(source, start_offset + tok.s.size());
 
-    return line == pos.line
-           && start_col <= pos.character
-           && pos.character < end_col;
+    return start.line == pos.line
+           && start.character <= pos.character
+           && pos.character < end.character;
 }
 
 const ast::expression* find_expression_at(
   const ast::expression* expr,
+  std::string_view source,
   lsp_position pos)
 {
     if(!expr)
@@ -85,6 +86,7 @@ const ast::expression* find_expression_at(
         if(prototype
            && token_position_matches(
              prototype->get_name_token(),
+             source,
              pos))
         {
             return expr;
@@ -97,6 +99,7 @@ const ast::expression* find_expression_at(
         if(named
            && token_position_matches(
              named->get_name_token(),
+             source,
              pos))
         {
             return expr;
@@ -108,6 +111,7 @@ const ast::expression* find_expression_at(
         const auto* call = static_cast<const ast::call_expression*>(expr);
         if(token_position_matches(
              call->get_callee(),
+             source,
              pos))
         {
             return expr;
@@ -117,7 +121,7 @@ const ast::expression* find_expression_at(
     if(expr->get_id() == ast::node_identifier::access_expression)
     {
         const auto* access = expr->as_access_expression();
-        if(const auto* found = find_expression_at(access->get_left_expression(), pos))
+        if(const auto* found = find_expression_at(access->get_left_expression(), source, pos))
         {
             return found;
         }
@@ -125,7 +129,7 @@ const ast::expression* find_expression_at(
         if(rhs && rhs->is_named_expression())
         {
             const auto* named = rhs->as_named_expression();
-            if(named && token_position_matches(named->get_name_token(), pos))
+            if(named && token_position_matches(named->get_name_token(), source, pos))
             {
                 return expr;
             }
@@ -134,7 +138,7 @@ const ast::expression* find_expression_at(
 
     for(const ast::expression* child: expr->get_children())
     {
-        if(const auto* found = find_expression_at(child, pos))
+        if(const auto* found = find_expression_at(child, source, pos))
         {
             return found;
         }
@@ -347,14 +351,15 @@ std::optional<std::string> imported_function_signature(
 
 std::optional<hover_item> find_type_hover(
   const slang::token_stream& tokens,
+  std::string_view source,
   lsp_position pos,
   const ty::context& type_context)
 {
     const auto token = std::ranges::find_if(
       tokens.data(),
-      [pos](const slang::token& candidate)
+      [pos, source](const slang::token& candidate)
       {
-          return token_position_matches(candidate, pos);
+          return token_position_matches(candidate, source, pos);
       });
     if(token == tokens.data().end()
        || token->type != slang::token_type::identifier)
@@ -470,7 +475,7 @@ std::optional<hover_item> find_hover_info(
           analysis_error.what());
     }
 
-    if(const auto* target = find_expression_at(root.get(), pos))
+    if(const auto* target = find_expression_at(root.get(), source, pos))
     {
         if(target->get_id() == ast::node_identifier::function_expression)
         {
@@ -807,7 +812,7 @@ std::optional<hover_item> find_hover_info(
         }
     }
 
-    return find_type_hover(tokens, pos, type_context);
+    return find_type_hover(tokens, source, pos, type_context);
 }
 
 std::string format_hover_result(

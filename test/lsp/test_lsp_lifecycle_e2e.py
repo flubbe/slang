@@ -34,6 +34,15 @@ def test_unknown_method_returns_method_not_found(lsp: client.LspClient) -> None:
     assert response["error"]["code"] == -32601
 
 
+def test_capabilities_advertise_utf16_and_only_supported_features(
+    lsp: client.LspClient,
+) -> None:
+    assert lsp.initialize_result is not None
+    capabilities = lsp.initialize_result["capabilities"]
+    assert capabilities["positionEncoding"] == "utf-16"
+    assert "renameProvider" not in capabilities
+
+
 def test_diagnostics_lifecycle_open_change_close(lsp: client.LspClient) -> None:
     uri = (_HERE / "fixtures" / "diag_lifecycle.sl").as_uri()
 
@@ -47,25 +56,40 @@ def test_diagnostics_lifecycle_open_change_close(lsp: client.LspClient) -> None:
     assert diag1["uri"] == uri
     assert len(diag1["diagnostics"]) > 0
 
-    # Fix syntax error via didChange.
+    # Syntax-valid source with an unresolved name produces a semantic diagnostic.
     lsp.send_notification(
         "textDocument/didChange",
         {
             "textDocument": {"uri": uri, "version": 2},
-            "contentChanges": [{"text": "fn main() -> i32 { return 0; }"}],
+            "contentChanges": [
+                {"text": "fn main() -> i32 { return missing; }"}
+            ],
         },
     )
     diag2 = lsp.wait_for_diagnostics(timeout=2.0)
     assert diag2 is not None
     assert diag2["uri"] == uri
-    assert diag2["diagnostics"] == []
+    assert any("missing" in item["message"] for item in diag2["diagnostics"])
 
-    # Close clears diagnostics.
-    lsp.send_notification("textDocument/didClose", {"textDocument": {"uri": uri}})
+    # Correcting the semantic error clears diagnostics.
+    lsp.send_notification(
+        "textDocument/didChange",
+        {
+            "textDocument": {"uri": uri, "version": 3},
+            "contentChanges": [{"text": "fn main() -> i32 { return 0; }"}],
+        },
+    )
     diag3 = lsp.wait_for_diagnostics(timeout=2.0)
     assert diag3 is not None
     assert diag3["uri"] == uri
     assert diag3["diagnostics"] == []
+
+    # Close clears diagnostics.
+    lsp.send_notification("textDocument/didClose", {"textDocument": {"uri": uri}})
+    diag4 = lsp.wait_for_diagnostics(timeout=2.0)
+    assert diag4 is not None
+    assert diag4["uri"] == uri
+    assert diag4["diagnostics"] == []
 
 
 def test_navigation_symbols_definition_references_e2e(
@@ -117,98 +141,18 @@ def test_navigation_symbols_definition_references_e2e(
     assert len(ref_resp["result"]) >= 2
 
 
-def test_rename_updates_local_declaration_and_references(
+def test_rename_is_unavailable_until_semantic_support_is_ready(
     lsp: client.LspClient,
-    tmp_path: Path,
 ) -> None:
-    uri = (tmp_path / "rename.sl").as_uri()
-    source = (
-        "fn helper(a: i32) -> i32 { return a; }\n"
-        "fn main() -> i32 { return helper(1); }\n"
-    )
-    lsp.send_notification(
-        "textDocument/didOpen",
-        {"textDocument": {"uri": uri, "version": 1, "text": source}},
-    )
-    lsp.wait_for_diagnostics(timeout=2.0)
-
     response = lsp.send_request(
         "textDocument/rename",
         {
-            "textDocument": {"uri": uri},
-            "position": {"line": 1, "character": 29},
-            "newName": "calculate",
+            "textDocument": {"uri": "file:///test.sl"},
+            "position": {"line": 0, "character": 0},
+            "newName": "renamed",
         },
     )
-
-    assert "error" not in response
-    edits = response["result"]["changes"][uri]
-    assert len(edits) == 2
-    assert [edit["newText"] for edit in edits] == ["calculate", "calculate"]
-    assert {edit["range"]["start"]["line"] for edit in edits} == {0, 1}
-
-
-def test_rename_rejects_invalid_identifier(
-    lsp: client.LspClient,
-    tmp_path: Path,
-) -> None:
-    uri = (tmp_path / "rename_invalid.sl").as_uri()
-    source = "fn helper() -> void {}\n"
-    lsp.send_notification(
-        "textDocument/didOpen",
-        {"textDocument": {"uri": uri, "version": 1, "text": source}},
-    )
-    lsp.wait_for_diagnostics(timeout=2.0)
-
-    response = lsp.send_request(
-        "textDocument/rename",
-        {
-            "textDocument": {"uri": uri},
-            "position": {"line": 0, "character": 3},
-            "newName": "not-valid",
-        },
-    )
-
-    assert response["error"]["code"] == -32602
-
-    keyword_response = lsp.send_request(
-        "textDocument/rename",
-        {
-            "textDocument": {"uri": uri},
-            "position": {"line": 0, "character": 3},
-            "newName": "fn",
-        },
-    )
-    assert keyword_response["error"]["code"] == -32602
-
-
-def test_rename_returns_no_edit_for_ambiguous_same_document_name(
-    lsp: client.LspClient,
-    tmp_path: Path,
-) -> None:
-    uri = (tmp_path / "rename_ambiguous.sl").as_uri()
-    source = (
-        "fn helper() -> i32 { return 1; }\n"
-        "fn other() -> i32 { let helper: i32 = 2; return helper; }\n"
-        "fn main() -> i32 { return helper(); }\n"
-    )
-    lsp.send_notification(
-        "textDocument/didOpen",
-        {"textDocument": {"uri": uri, "version": 1, "text": source}},
-    )
-    lsp.wait_for_diagnostics(timeout=2.0)
-
-    response = lsp.send_request(
-        "textDocument/rename",
-        {
-            "textDocument": {"uri": uri},
-            "position": {"line": 2, "character": 29},
-            "newName": "calculate",
-        },
-    )
-
-    assert "error" not in response
-    assert response["result"] is None
+    assert response["error"]["code"] == -32601
 
 
 def test_shutdown_rejects_subsequent_request_and_exits_zero() -> None:

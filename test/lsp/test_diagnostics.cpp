@@ -38,19 +38,50 @@ TEST(diagnostics, severity_mapping)
 
 TEST(diagnostics, range_conversion)
 {
+    const std::string source =
+      "line one\n"
+      "line two\n"
+      "line three\n"
+      "line four\n"
+      "123456789012345\n";
     // 1-based: line 5, column 10, length 3
     // -> 0-based: line 4, char 9 to 12
     slang::compiler::diagnostics::source_span span{{5, 10}, 3};
-    const auto range = slang::lsp::to_lsp_range(span);
+    const auto range = slang::lsp::to_lsp_range(span, source);
     EXPECT_EQ(range.start.line, 4);
     EXPECT_EQ(range.start.character, 9);
     EXPECT_EQ(range.end.line, 4);
     EXPECT_EQ(range.end.character, 12);
 }
 
+TEST(diagnostics, utf16_position_conversion)
+{
+    const std::string source{
+      "a\xf0\x9f\x98\x80"
+      "b"};
+    EXPECT_EQ(slang::lsp::utf16_length(source), 4U);
+    EXPECT_EQ(
+      slang::lsp::position_to_offset(source, {.line = 0, .character = 3}),
+      5U);
+    const auto position = slang::lsp::offset_to_position(source, 5);
+    EXPECT_EQ(position.line, 0U);
+    EXPECT_EQ(position.character, 3U);
+}
+
+TEST(diagnostics, compiler_span_after_unicode_maps_to_utf16)
+{
+    const std::string source =
+      "fn main() -> i32 { let s: str = \"\xf0\x9f\x98\x80\"; return missing; }\n";
+    const auto diagnostics =
+      slang::lsp::compute_diagnostics("file:///test.sl", source);
+    ASSERT_FALSE(diagnostics.empty());
+    EXPECT_EQ(diagnostics[0].range.start.line, 0U);
+    EXPECT_EQ(diagnostics[0].range.start.character, 45U);
+}
+
 TEST(diagnostics, clean_source_produces_no_errors)
 {
-    const std::string source = "fn main() -> int { return 0; }";
+    const std::string source = "fn main() -> i32 { return 0; }";
     const auto diags =
       slang::lsp::compute_diagnostics("file:///test.sl", source);
     EXPECT_TRUE(diags.empty());
@@ -67,6 +98,27 @@ TEST(diagnostics, syntax_error_produces_diagnostic)
               slang::lsp::lsp_diagnostic_severity::error);
     EXPECT_FALSE(diags[0].message.empty());
     EXPECT_EQ(diags[0].source, "slang");
+}
+
+TEST(diagnostics, unresolved_name_produces_semantic_diagnostic)
+{
+    const std::string source = "fn main() -> i32 { return missing; }";
+    const auto diags =
+      slang::lsp::compute_diagnostics("file:///test.sl", source);
+    ASSERT_FALSE(diags.empty());
+    EXPECT_EQ(diags[0].severity,
+              slang::lsp::lsp_diagnostic_severity::error);
+    EXPECT_NE(diags[0].message.find("missing"), std::string::npos);
+}
+
+TEST(diagnostics, type_mismatch_produces_semantic_diagnostic)
+{
+    const std::string source = "fn main() -> i32 { return \"not an integer\"; }";
+    const auto diags =
+      slang::lsp::compute_diagnostics("file:///test.sl", source);
+    ASSERT_FALSE(diags.empty());
+    EXPECT_EQ(diags[0].severity,
+              slang::lsp::lsp_diagnostic_severity::error);
 }
 
 TEST(diagnostics, publish_notification_format)

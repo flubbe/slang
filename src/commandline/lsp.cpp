@@ -43,31 +43,6 @@ enum class server_state
     shutting_down
 };
 
-std::size_t utf16_length(std::string_view text)
-{
-    std::size_t length = 0;
-    for(std::size_t i = 0; i < text.size();)
-    {
-        const auto byte = static_cast<unsigned char>(text[i]);
-        if(byte < 0x80)
-        {
-            ++i;
-            ++length;
-        }
-        else if(byte < 0xF0)
-        {
-            i += byte < 0xE0 ? 2 : 3;
-            ++length;
-        }
-        else
-        {
-            i += 4;
-            length += 2;
-        }
-    }
-    return length;
-}
-
 std::string with_tabs_for_indentation(
   std::string_view text,
   std::size_t tab_size)
@@ -99,42 +74,6 @@ std::string with_tabs_for_indentation(
         }
     }
     return formatted;
-}
-
-bool is_valid_rename_identifier(std::string_view name)
-{
-    if(name.empty()
-       || !((name.front() >= 'a' && name.front() <= 'z')
-            || (name.front() >= 'A' && name.front() <= 'Z')
-            || name.front() == '_'))
-    {
-        return false;
-    }
-
-    if(!std::all_of(
-         name.begin(),
-         name.end(),
-         [](char c)
-         {
-             return (c >= 'a' && c <= 'z')
-                    || (c >= 'A' && c <= 'Z')
-                    || (c >= '0' && c <= '9')
-                    || c == '_';
-         }))
-    {
-        return false;
-    }
-
-    try
-    {
-        slang::parser parser;
-        parser.parse(slang::lexer::lex(std::format("fn {}() -> void {{}}", name)));
-        return true;
-    }
-    catch(const slang::source_error&)
-    {
-        return false;
-    }
 }
 
 /** LSP server. */
@@ -211,7 +150,7 @@ class lsp_server
 
             // Advertise supported capabilities.
             std::string result =
-              R"({"capabilities":{"textDocumentSync":1,"documentSymbolProvider":true,"definitionProvider":true,"referencesProvider":true,"hoverProvider":true,"renameProvider":true,"documentFormattingProvider":true,"completionProvider":{"triggerCharacters":[".",":"]},"signatureHelpProvider":{"triggerCharacters":["(",","]},"configurationProvider":true,"workspace":{"workspaceFolders":{"supported":true}}},"serverInfo":{"name":"slang-lsp","version":"0.1.0"}})";
+              R"({"capabilities":{"positionEncoding":"utf-16","textDocumentSync":1,"documentSymbolProvider":true,"definitionProvider":true,"referencesProvider":true,"hoverProvider":true,"documentFormattingProvider":true,"completionProvider":{"triggerCharacters":[".",":"]},"signatureHelpProvider":{"triggerCharacters":["(",","]},"configurationProvider":true,"workspace":{"workspaceFolders":{"supported":true}}},"serverInfo":{"name":"slang-lsp","version":"0.1.0"}})";
 
             transport.send_message(
               slang::lsp::make_response(*msg.id, result));
@@ -235,10 +174,6 @@ class lsp_server
         else if(msg.method == "textDocument/references")
         {
             handle_references(msg);
-        }
-        else if(msg.method == "textDocument/rename")
-        {
-            handle_rename(msg);
         }
         else if(msg.method == "textDocument/hover")
         {
@@ -408,80 +343,6 @@ class lsp_server
         auto refs = slang::lsp::find_references(uri_str, doc->text, pos, include_decl);
         transport.send_message(
           slang::lsp::make_response(*msg.id, slang::lsp::format_references_result(refs)));
-    }
-
-    void handle_rename(const slang::lsp::incoming_message& msg)
-    {
-        auto invalid_params = [&]
-        {
-            transport.send_message(
-              slang::lsp::make_error_response(
-                msg.id,
-                slang::lsp::error_code::invalid_params,
-                "Invalid textDocument/rename parameters"));
-        };
-
-        if(!msg.params_json.has_value())
-        {
-            invalid_params();
-            return;
-        }
-
-        simdjson::dom::parser doc_parser;
-        auto result = doc_parser.parse(*msg.params_json);
-        if(result.error() != simdjson::error_code::SUCCESS)
-        {
-            invalid_params();
-            return;
-        }
-
-        auto uri = result["textDocument"]["uri"].get_string();
-        auto line = result["position"]["line"].get_int64();
-        auto character = result["position"]["character"].get_int64();
-        auto new_name = result["newName"].get_string();
-        if(uri.error() != simdjson::error_code::SUCCESS
-           || line.error() != simdjson::error_code::SUCCESS
-           || character.error() != simdjson::error_code::SUCCESS
-           || line.value() < 0
-           || character.value() < 0
-           || new_name.error() != simdjson::error_code::SUCCESS
-           || !is_valid_rename_identifier(new_name.value()))
-        {
-            invalid_params();
-            return;
-        }
-
-        const std::string uri_str{uri.value()};
-        const auto* doc = docs.get(uri_str);
-        if(!doc)
-        {
-            invalid_params();
-            return;
-        }
-
-        const slang::lsp::lsp_position pos{
-          .line = static_cast<std::size_t>(line.value()),
-          .character = static_cast<std::size_t>(character.value())};
-        const auto definition =
-          slang::lsp::find_definition(uri_str, doc->text, pos, searchPaths);
-        if(!definition.has_value() || definition->uri != uri_str)
-        {
-            transport.send_message(slang::lsp::make_response(*msg.id, "null"));
-            return;
-        }
-
-        const auto references =
-          slang::lsp::find_rename_locations(uri_str, doc->text, pos);
-        if(references.empty())
-        {
-            transport.send_message(slang::lsp::make_response(*msg.id, "null"));
-            return;
-        }
-
-        transport.send_message(
-          slang::lsp::make_response(
-            *msg.id,
-            slang::lsp::format_rename_result(references, new_name.value())));
     }
 
     void handle_hover(const slang::lsp::incoming_message& msg)
@@ -689,7 +550,7 @@ class lsp_server
             const std::string_view last_line = last_newline == std::string::npos
                                                  ? std::string_view{doc->text}
                                                  : std::string_view{doc->text}.substr(last_newline + 1);
-            const std::size_t end_character = utf16_length(last_line);
+            const std::size_t end_character = slang::lsp::utf16_length(last_line);
             const std::string edit = std::format(
               R"([{{"range":{{"start":{{"line":0,"character":0}},"end":{{"line":{},"character":{}}}}},"newText":"{}"}}])",
               end_line,
@@ -773,7 +634,8 @@ class lsp_server
 
         docs.did_open(uri_str, ver_val, text_str);
 
-        auto diagnostics = slang::lsp::compute_diagnostics(uri_str, text_str);
+        auto diagnostics =
+          slang::lsp::compute_diagnostics(uri_str, text_str, searchPaths);
         transport.send_message(
           slang::lsp::format_publish_diagnostics(uri_str, diagnostics));
     }
@@ -808,7 +670,8 @@ class lsp_server
                 std::string text_str{text.value()};
                 if(docs.did_change(uri_str, ver_val, text_str))
                 {
-                    auto diagnostics = slang::lsp::compute_diagnostics(uri_str, text_str);
+                    auto diagnostics =
+                      slang::lsp::compute_diagnostics(uri_str, text_str, searchPaths);
                     transport.send_message(
                       slang::lsp::format_publish_diagnostics(uri_str, diagnostics));
                 }

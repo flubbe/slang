@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "../../src/lsp/completion.h"
@@ -99,6 +100,25 @@ TEST(completion, struct_member_after_dot_without_semicolon)
     EXPECT_EQ(y->kind, "field");
     ASSERT_TRUE(y->detail.has_value());
     EXPECT_EQ(*y->detail, "f32");
+}
+
+TEST(completion, struct_member_after_non_bmp_character)
+{
+    const std::string source =
+      "struct Point { x: i32 };\n"
+      "fn main() -> i32 {\n"
+      "    let marker: str = \"\xf0\x9f\x98\x80\";\n"
+      "    let point: Point = Point { x: 1 };\n"
+      "    point.\n"
+      "    return 0;\n"
+      "}\n";
+    const auto offset = source.find("point.") + std::string_view{"point."}.size();
+    const auto pos = slang::lsp::offset_to_position(source, offset);
+
+    const auto completions =
+      slang::lsp::get_completions("file:///test.sl", source, pos);
+    ASSERT_EQ(completions.size(), 1U);
+    EXPECT_EQ(completions[0].label, "x");
 }
 
 TEST(completion, struct_member_with_partial_prefix)

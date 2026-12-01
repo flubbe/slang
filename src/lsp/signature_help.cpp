@@ -23,30 +23,74 @@ namespace slang::lsp
 namespace
 {
 
-/// Extract the function name at `pos` by scanning backwards for an identifier.
-static std::string extract_function_name(
+std::string extract_function_name(
   const std::string& source,
-  lsp_position pos)
+  std::size_t offset)
 {
-    std::string func_name;
-    std::size_t col = pos.character;
-
-    /// Walk backwards.
-    while(col > 0)
+    if(offset > source.size())
     {
-        --col;
-        char c = source[col];
-        if((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_')
+        return {};
+    }
+
+    std::size_t open_paren = std::string::npos;
+    std::size_t depth = 0;
+    for(std::size_t i = offset; i > 0; --i)
+    {
+        if(source[i - 1] == ')')
         {
-            func_name = c + func_name;
+            ++depth;
+        }
+        else if(source[i - 1] == '(')
+        {
+            if(depth == 0)
+            {
+                open_paren = i - 1;
+                break;
+            }
+            --depth;
+        }
+    }
+
+    if(open_paren == std::string::npos)
+    {
+        for(std::size_t i = offset; i < source.size(); ++i)
+        {
+            if(source[i] == '(')
+            {
+                open_paren = i;
+                break;
+            }
+            if(source[i] == ')' || source[i] == ';' || source[i] == '\n')
+            {
+                return {};
+            }
+        }
+    }
+    if(open_paren == std::string::npos)
+    {
+        return {};
+    }
+
+    std::size_t end = open_paren;
+    while(end > 0 && std::isspace(static_cast<unsigned char>(source[end - 1])))
+    {
+        --end;
+    }
+    std::size_t start = end;
+    while(start > 0)
+    {
+        const char c = source[start - 1];
+        if((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+           || (c >= '0' && c <= '9') || c == '_')
+        {
+            --start;
         }
         else
         {
             break;
         }
     }
-
-    return func_name;
+    return source.substr(start, end - start);
 }
 
 }    // namespace
@@ -56,35 +100,9 @@ std::optional<signature_info> get_signature_help(
   const std::string& source,
   lsp_position pos)
 {
-    /// Extract the function name at `pos`.
-    std::string func_name = extract_function_name(source, pos);
+    const std::size_t offset = position_to_offset(source, pos);
+    std::string func_name = extract_function_name(source, offset);
     if(func_name.empty())
-        return std::nullopt;
-
-    /// Check if we're inside parentheses (a function call).
-    /// Scan forward from `pos` to find the next '('.
-    bool inside_parens = false;
-    bool inside_close_paren = false;
-    for(std::size_t i = pos.character; i < source.size(); ++i)
-    {
-        char c = source[i];
-        if(c == '(')
-        {
-            inside_parens = true;
-            break;
-        }
-        else if(c == ')')
-        {
-            inside_close_paren = true;
-            break;
-        }
-        else if(std::isspace(static_cast<unsigned char>(c)) && inside_close_paren)
-        {
-            break;
-        }
-    }
-
-    if(!inside_parens)
         return std::nullopt;
 
     /// Build a basic signature info.

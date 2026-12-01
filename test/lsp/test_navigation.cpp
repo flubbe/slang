@@ -94,6 +94,38 @@ TEST(navigation, find_definition_basic)
     EXPECT_EQ(def->range.start.character, 3);    // 'helper'
 }
 
+TEST(navigation, find_definition_after_non_bmp_character)
+{
+    const std::string source =
+      "fn helper(x: i32) -> i32 { return x; }\n"
+      "fn main() -> i32 { let s: str = \"\xf0\x9f\x98\x80\"; return helper(1); }\n";
+    const auto offset = source.find("helper(1)");
+    const auto pos = slang::lsp::offset_to_position(source, offset);
+
+    const auto definition =
+      slang::lsp::find_definition("file:///test.sl", source, pos, {});
+    ASSERT_TRUE(definition.has_value());
+    EXPECT_EQ(definition->range.start.line, 0U);
+    EXPECT_EQ(definition->range.start.character, 3U);
+}
+
+TEST(navigation, document_symbol_range_after_non_bmp_character)
+{
+    const std::string source =
+      "fn main() -> void { let s: str = \"\xf0\x9f\x98\x80\"; let value: i32 = 1; }\n";
+    const auto symbols = slang::lsp::compute_document_symbols(source);
+    ASSERT_EQ(symbols.size(), 1U);
+    ASSERT_FALSE(symbols[0].children.empty());
+
+    const auto expected = slang::lsp::offset_to_position(
+      source,
+      source.find("value:"));
+    EXPECT_EQ(symbols[0].children.back().selection_range.start.line, expected.line);
+    EXPECT_EQ(
+      symbols[0].children.back().selection_range.start.character,
+      expected.character);
+}
+
 TEST(navigation, find_definition_no_match)
 {
     const std::string source =
