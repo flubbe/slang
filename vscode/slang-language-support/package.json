@@ -52,6 +52,11 @@
             "type": "string"
           },
           "description": "Additional search paths for .sl source files used by the language server"
+        },
+        "slang.includeWorkspaceFolders": {
+          "type": "boolean",
+          "default": true,
+          "description": "Automatically include workspace folders as search paths for the language server"
         }
       }
     }

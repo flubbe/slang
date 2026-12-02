@@ -15,6 +15,7 @@ provides these commands:
 - `slang disasm`: Disassemble a module and print the bytecode.
 - `slang fmt`: Format individial source files (`*.sl`), or recursively format all source files in a directory.
 - `slang run`: Run the main function from a compiled file.
+- `slang lsp`: Run the language server (used by the VS Code extension, not meant to be started manually).
 
 For example:
 
@@ -105,6 +106,16 @@ See [the documentation](docs/language.md) for more details.
 A language server extension for VS Code can be found in
 [`vscode/slang-language-support`](vscode/slang-language-support). Build the `slang`
 binary first, then install the extension or open a `.sl` file to auto-launch.
+
+The extension provides syntax highlighting and language server features:
+diagnostics, go to definition, find references, document symbols, hover
+(with doc comments from module sources), completion, signature help, and
+document formatting.
+
+The language server resolves imported modules through search paths. Workspace
+folders are used automatically; additional paths can be configured via the
+`slang.searchPaths` setting. See [`src/lsp/README.md`](src/lsp/README.md) for
+the supported capabilities, configuration, and current limitations.
 
 ## Bindings
 

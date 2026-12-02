@@ -26,6 +26,7 @@ struct hover_item
     std::string detail;                        // e.g. "i32" or "fn(i32 a) -> i32"
     std::string kind;                          // e.g. "let", "const", "function", etc.
     std::optional<lsp_location> definition;    // optional: where this symbol is defined
+    std::string doc;                           // optional: doc comment preceding the declaration
 };
 
 /**

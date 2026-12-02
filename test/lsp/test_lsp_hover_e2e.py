@@ -48,7 +48,10 @@ def lsp() -> Iterator[client.LspClient]:
             {
                 "settings": {
                     "slang": {
-                        "searchPaths": [str(_HERE.parents[1] / "lang")],
+                        "searchPaths": [
+                            str(_HERE.parents[1] / "lang"),
+                            str(_HERE.parents[1] / "src" / "lang"),
+                        ],
                     }
                 }
             },
@@ -104,7 +107,9 @@ def test_hover_variable(lsp: client.LspClient) -> None:
 def test_hover_type(lsp: client.LspClient) -> None:
     uri = _open_fixture(lsp, "hover_test.sl")
     result = _hover(lsp, uri, line=8, character=16)
-    assert "type i32" in result["contents"]["value"]
+    # Builtin types render as the bare name.
+    assert "i32" in result["contents"]["value"]
+    assert "struct" not in result["contents"]["value"]
 
 
 def test_hover_imported_function_and_type(lsp: client.LspClient) -> None:
@@ -117,13 +122,25 @@ def test_hover_imported_function_and_type(lsp: client.LspClient) -> None:
     function_result = _hover(lsp, uri, function_line, function_character)
     assert "fn println(" in function_result["contents"]["value"]
     assert "str" in function_result["contents"]["value"]
+    assert "The string to print." in function_result["contents"]["value"]
+    # The redundant kind word must not appear in the popup.
+    assert "function" not in function_result["contents"]["value"]
+
+    import_line = next(
+        i for i, line in enumerate(source.splitlines()) if line.startswith("import")
+    )
+    import_character = source.splitlines()[import_line].index("std")
+    import_result = _hover(lsp, uri, import_line, import_character)
+    assert "module std" in import_result["contents"]["value"]
+    assert "Standard Library." in import_result["contents"]["value"]
 
     type_line = next(
         i for i, line in enumerate(source.splitlines()) if "std::i32s" in line
     )
     type_character = source.splitlines()[type_line].index("i32s")
     type_result = _hover(lsp, uri, type_line, type_character)
-    assert "std::i32s" in type_result["contents"]["value"]
+    assert "struct std::i32s" in type_result["contents"]["value"]
+    assert "Wrapper around i32." in type_result["contents"]["value"]
 
 
 def test_hover_unknown_position(lsp: client.LspClient) -> None:

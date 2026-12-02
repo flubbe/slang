@@ -28,6 +28,9 @@ function getServerPath(): string {
 function getSearchPaths(): string[] {
     const config = workspace.getConfiguration("slang");
     const configuredPaths = config.get<string[]>("searchPaths", []);
+    if (!config.get<boolean>("includeWorkspaceFolders", true)) {
+        return [...configuredPaths];
+    }
     const workspacePaths = (workspace.workspaceFolders ?? []).map(
         folder => folder.uri.fsPath
     );
@@ -87,7 +90,10 @@ export function activate(context: ExtensionContext) {
     void client.start().then(syncSearchPaths);
     context.subscriptions.push(
         workspace.onDidChangeConfiguration(event => {
-            if (event.affectsConfiguration("slang.searchPaths")) {
+            if (
+                event.affectsConfiguration("slang.searchPaths")
+                || event.affectsConfiguration("slang.includeWorkspaceFolders")
+            ) {
                 syncSearchPaths();
             }
         }),

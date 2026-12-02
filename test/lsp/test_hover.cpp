@@ -10,6 +10,8 @@
 
 #include <gtest/gtest.h>
 
+#include <filesystem>
+#include <fstream>
 #include <sstream>
 
 #include "../../src/lsp/hover.h"
@@ -224,6 +226,147 @@ TEST(hover, format_result_with_quotes_and_backslashes)
             FAIL() << "Literal control character 0x" << std::hex << byte
                    << " found in JSON output.";
     }
+}
+
+TEST(hover, doc_comment_on_function)
+{
+    const std::string source =
+      "/** Adds two numbers. */\n"
+      "fn add(a: i32, b: i32) -> i32 { return a + b; }\n";
+
+    const auto pos = slang::lsp::offset_to_position(source, source.find("add"));
+    const auto hover = slang::lsp::find_hover_info("file:///test.sl", source, pos);
+
+    ASSERT_TRUE(hover.has_value());
+    EXPECT_EQ(hover->label, "fn add(a: i32, b: i32) -> i32");
+    EXPECT_EQ(hover->doc, "Adds two numbers.");
+
+    const auto json = slang::lsp::format_hover_result(hover);
+    EXPECT_TRUE(json.find("Adds two numbers.") != std::string::npos);
+}
+
+TEST(hover, doc_comment_multi_line)
+{
+    const std::string source =
+      "/**\n"
+      " * Result type, holding a value.\n"
+      " *\n"
+      " * The value may be an error.\n"
+      " */\n"
+      "struct result\n"
+      "{\n"
+      "};\n"
+      "fn use(r: result) -> void { }\n";
+
+    const auto pos = slang::lsp::offset_to_position(source, source.find(" result)") + 1);
+    const auto hover = slang::lsp::find_hover_info("file:///test.sl", source, pos);
+
+    ASSERT_TRUE(hover.has_value());
+    EXPECT_EQ(hover->kind, "type");
+    EXPECT_EQ(hover->doc, "Result type, holding a value.\nThe value may be an error.");
+}
+
+TEST(hover, doc_comment_with_attribute_between)
+{
+    const std::string source =
+      "/** Generic type. */\n"
+      "#[allow_cast]\n"
+      "struct type\n"
+      "{\n"
+      "};\n"
+      "fn use(t: type) -> void { }\n";
+
+    const auto pos = slang::lsp::offset_to_position(source, source.find(" type)") + 1);
+    const auto hover = slang::lsp::find_hover_info("file:///test.sl", source, pos);
+
+    ASSERT_TRUE(hover.has_value());
+    EXPECT_EQ(hover->kind, "type");
+    EXPECT_EQ(hover->doc, "Generic type.");
+}
+
+TEST(hover, no_doc_comment_without_leading_block)
+{
+    const std::string source =
+      "// just a line comment\n"
+      "fn add() -> i32 { return 42; }\n";
+
+    const auto pos = slang::lsp::offset_to_position(source, source.find("add"));
+    const auto hover = slang::lsp::find_hover_info("file:///test.sl", source, pos);
+
+    ASSERT_TRUE(hover.has_value());
+    EXPECT_TRUE(hover->doc.empty());
+}
+
+TEST(hover, module_hover_on_import)
+{
+    const auto temp_dir =
+      std::filesystem::temp_directory_path() / "slang_hover_test";
+    std::filesystem::create_directories(temp_dir);
+    {
+        std::ofstream out(temp_dir / "testmod.sl", std::ios::binary);
+        out << "/**\n * Test module.\n *\n * \\author Someone\n */\n"
+            << "fn hi() -> void { }\n";
+    }
+
+    const std::string source =
+      "import testmod;\n"
+      "fn main() -> void { }\n";
+
+    const auto pos = slang::lsp::offset_to_position(source, source.find("testmod"));
+    const auto hover = slang::lsp::find_hover_info(
+      "file:///test.sl", source, pos, {temp_dir.string()});
+
+    ASSERT_TRUE(hover.has_value());
+    EXPECT_EQ(hover->label, "module testmod");
+    EXPECT_EQ(hover->doc, "Test module.");
+
+    std::filesystem::remove_all(temp_dir);
+}
+
+TEST(hover, module_hover_in_path)
+{
+    const auto temp_dir =
+      std::filesystem::temp_directory_path() / "slang_hover_test";
+    std::filesystem::create_directories(temp_dir);
+    {
+        std::ofstream out(temp_dir / "testmod.sl", std::ios::binary);
+        out << "fn hi() -> void { }\n";
+    }
+
+    const std::string source =
+      "import testmod;\n"
+      "fn main() -> void { testmod::hi(); }\n";
+
+    const auto pos = slang::lsp::offset_to_position(source, source.find("testmod::hi"));
+    const auto hover = slang::lsp::find_hover_info(
+      "file:///test.sl", source, pos, {temp_dir.string()});
+
+    ASSERT_TRUE(hover.has_value());
+    EXPECT_EQ(hover->label, "module testmod");
+
+    std::filesystem::remove_all(temp_dir);
+}
+
+TEST(hover, format_let_includes_type)
+{
+    slang::lsp::hover_item item{
+      .label = "a", .detail = "i32", .kind = "let"};
+    const std::string json = slang::lsp::format_hover_result(item);
+    EXPECT_TRUE(json.find("let a: i32") != std::string::npos);
+}
+
+TEST(hover, format_function_omits_kind_word)
+{
+    slang::lsp::hover_item item{
+      .label = "fn f() -> i32",
+      .detail = "function",
+      .kind = "function",
+      .definition = std::nullopt,
+      .doc = "Does something."};
+    const std::string json = slang::lsp::format_hover_result(item);
+    EXPECT_TRUE(json.find("fn f() -> i32") != std::string::npos);
+    EXPECT_TRUE(json.find("Does something.") != std::string::npos);
+    EXPECT_TRUE(json.find("function") == std::string::npos);
 }
 
 }    // namespace

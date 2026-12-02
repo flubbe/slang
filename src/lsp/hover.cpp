@@ -14,6 +14,7 @@
 #include <fstream>
 #include <optional>
 #include <print>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -67,6 +68,240 @@ bool token_position_matches(
     return start.line == pos.line
            && start.character <= pos.character
            && pos.character < end.character;
+}
+
+/**
+ * Strip the block-comment delimiters and the per-line star decoration from a
+ * doc comment, returning the plain comment text.
+ */
+std::string clean_doc_comment(
+  const std::string& text)
+{
+    std::string_view body = text;
+    if(body.starts_with("/**"))
+    {
+        body.remove_prefix(3);
+    }
+    if(body.ends_with("*/"))
+    {
+        body.remove_suffix(2);
+    }
+
+    std::string cleaned;
+    std::size_t start = 0;
+    while(start < body.size())
+    {
+        const auto end = body.find('\n', start);
+        const auto line_end = (end == std::string_view::npos) ? body.size() : end;
+        std::string_view line = body.substr(start, line_end - start);
+
+        while(!line.empty()
+              && (line.front() == ' ' || line.front() == '\t' || line.front() == '\r'))
+        {
+            line.remove_prefix(1);
+        }
+        while(!line.empty()
+              && (line.back() == ' ' || line.back() == '\t' || line.back() == '\r'))
+        {
+            line.remove_suffix(1);
+        }
+        if(!line.empty() && line.front() == '*')
+        {
+            line.remove_prefix(1);
+            if(!line.empty() && (line.front() == ' ' || line.front() == '\t'))
+            {
+                line.remove_prefix(1);
+            }
+        }
+
+        // Skip doxygen metadata lines that would clutter the tooltip.
+        if(!line.empty()
+           && (line.starts_with("\\author")
+               || line.starts_with("\\copyright")
+               || line.starts_with("\\license")))
+        {
+            if(end == std::string_view::npos)
+            {
+                break;
+            }
+            start = end + 1;
+            continue;
+        }
+
+        if(!line.empty())
+        {
+            if(!cleaned.empty())
+            {
+                cleaned += '\n';
+            }
+            cleaned += line;
+        }
+
+        if(end == std::string_view::npos)
+        {
+            break;
+        }
+        start = end + 1;
+    }
+
+    return cleaned;
+}
+
+/**
+ * Extract the doc comment directly preceding the declaration whose name token
+ * has the given location.
+ *
+ * Walks the token stream backwards from the name token and returns the last
+ * doc-comment-style block comment attached as leading trivia. The scan passes
+ * through attribute tokens and stops at delimiters that terminate the
+ * preceding declaration (`;`, `,`, `{`, `}`).
+ */
+std::optional<std::string> extract_doc_comment(
+  const std::vector<slang::token>& tokens,
+  const slang::source_location& name_location)
+{
+    std::optional<std::size_t> name_index;
+    for(std::size_t i = 0; i < tokens.size(); ++i)
+    {
+        if(tokens[i].location == name_location)
+        {
+            name_index = i;
+            break;
+        }
+    }
+    if(!name_index.has_value())
+    {
+        return std::nullopt;
+    }
+
+    for(std::size_t j = *name_index + 1; j-- > 0;)
+    {
+        const auto& tok = tokens[j];
+        if(j < *name_index
+           && tok.type == slang::token_type::delimiter
+           && (tok.s == ";" || tok.s == "," || tok.s == "{" || tok.s == "}"))
+        {
+            break;
+        }
+
+        for(auto it = tok.leading_comments.rbegin(); it != tok.leading_comments.rend(); ++it)
+        {
+            if(it->is_block && it->text.starts_with("/**"))
+            {
+                auto cleaned = clean_doc_comment(it->text);
+                if(!cleaned.empty())
+                {
+                    return cleaned;
+                }
+            }
+        }
+    }
+
+    return std::nullopt;
+}
+
+/**
+ * Check whether the given type name refers to a builtin type.
+ */
+bool is_builtin_type_name(
+  const std::string& name)
+{
+    static const std::set<std::string> builtin_types = {
+      "void", "str", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64"};
+    return builtin_types.contains(name);
+}
+
+/**
+ * Find the identifier token with the given name in the token stream, preferring
+ * a token preceded by a declaration keyword.
+ */
+const slang::token* find_declaration_token(
+  const std::vector<slang::token>& tokens,
+  const std::string& name)
+{
+    static const std::set<std::string> declaration_keywords = {
+      "struct", "fn", "let", "const"};
+
+    const slang::token* first_match = nullptr;
+    for(std::size_t i = 1; i < tokens.size(); ++i)
+    {
+        const auto& tok = tokens[i];
+        if(tok.type != slang::token_type::identifier || tok.s != name)
+        {
+            continue;
+        }
+
+        const auto& prev = tokens[i - 1];
+        if(prev.type == slang::token_type::identifier
+           && declaration_keywords.contains(prev.s))
+        {
+            return &tok;
+        }
+        if(!first_match)
+        {
+            first_match = &tok;
+        }
+    }
+
+    return first_match;
+}
+
+/**
+ * Hover information for a module reference: an identifier directly preceded
+ * by `import` or directly followed by `::`. Shows the module name and, if the
+ * module source is available, its file-level doc comment.
+ */
+std::optional<hover_item> find_module_hover(
+  const std::vector<slang::token>& tokens,
+  std::size_t token_index,
+  const slang::file_manager& file_manager)
+{
+    const auto& tok = tokens[token_index];
+    const bool preceded_by_import = token_index > 0 && tokens[token_index - 1].s == "import";
+    const bool followed_by_path_separator =
+      token_index + 1 < tokens.size() && tokens[token_index + 1].s == "::";
+    if(!preceded_by_import && !followed_by_path_separator)
+    {
+        return std::nullopt;
+    }
+
+    hover_item item{
+      .label = std::format("module {}", tok.s),
+      .detail = {},
+      .kind = "module"};
+
+    if(const auto sl_path = resolve_module_source_path(file_manager, tok.s))
+    {
+        std::ifstream sl_file(*sl_path, std::ios::binary);
+        std::string mod_source{
+          std::istreambuf_iterator<char>(sl_file),
+          std::istreambuf_iterator<char>()};
+        if(!mod_source.empty())
+        {
+            try
+            {
+                auto mod_tokens = slang::lexer::lex(mod_source);
+                if(!mod_tokens.data().empty())
+                {
+                    // The file-level doc comment is the first doc comment
+                    // attached to the first token of the module source.
+                    for(const auto& comment: mod_tokens.data().front().leading_comments)
+                    {
+                        if(comment.is_block && comment.text.starts_with("/**"))
+                        {
+                            item.doc = clean_doc_comment(comment.text);
+                            break;
+                        }
+                    }
+                }
+            }
+            catch(const std::exception&)
+            {
+            }
+        }
+    }
+
+    return item;
 }
 
 const ast::expression* find_expression_at(
@@ -353,7 +588,8 @@ std::optional<hover_item> find_type_hover(
   const slang::token_stream& tokens,
   std::string_view source,
   lsp_position pos,
-  const ty::context& type_context)
+  const ty::context& type_context,
+  const slang::file_manager& file_manager)
 {
     const auto token = std::ranges::find_if(
       tokens.data(),
@@ -394,10 +630,50 @@ std::optional<hover_item> find_type_hover(
         return std::nullopt;
     }
 
+    // Extract a doc comment, if any. For qualified names the declaration
+    // lives in the module source.
+    std::string doc;
+    if(resolved_name.contains("::"))
+    {
+        const auto sep = resolved_name.rfind("::");
+        if(const auto sl_path = resolve_module_source_path(
+             file_manager,
+             resolved_name.substr(0, sep)))
+        {
+            std::ifstream sl_file(*sl_path, std::ios::binary);
+            std::string mod_source{
+              std::istreambuf_iterator<char>(sl_file),
+              std::istreambuf_iterator<char>()};
+            if(!mod_source.empty())
+            {
+                try
+                {
+                    auto mod_tokens = slang::lexer::lex(mod_source);
+                    if(const auto* decl = find_declaration_token(
+                         mod_tokens.data(),
+                         resolved_name.substr(sep + 2)))
+                    {
+                        doc = extract_doc_comment(mod_tokens.data(), decl->location)
+                                .value_or("");
+                    }
+                }
+                catch(const std::exception&)
+                {
+                }
+            }
+        }
+    }
+    else if(auto* decl = find_declaration_token(tokens.data(), resolved_name))
+    {
+        doc = extract_doc_comment(tokens.data(), decl->location).value_or("");
+    }
+
     return hover_item{
-      .label = std::format("type {}", resolved_name),
+      .label = resolved_name,
       .detail = type_id.has_value() ? type_context.to_string(*type_id) : std::string{},
-      .kind = "type"};
+      .kind = "type",
+      .definition = std::nullopt,
+      .doc = std::move(doc)};
 }
 
 }    // namespace
@@ -475,15 +751,38 @@ std::optional<hover_item> find_hover_info(
           analysis_error.what());
     }
 
+    // Module references take precedence over expression hovers.
+    for(std::size_t i = 0; i < tokens.data().size(); ++i)
+    {
+        if(token_position_matches(tokens.data()[i], source, pos))
+        {
+            if(auto module_hover = find_module_hover(tokens.data(), i, file_manager))
+            {
+                return module_hover;
+            }
+            break;
+        }
+    }
+
     if(const auto* target = find_expression_at(root.get(), source, pos))
     {
         if(target->get_id() == ast::node_identifier::function_expression)
         {
             const auto* function = static_cast<const ast::function_expression*>(target);
+            std::string doc;
+            if(const auto* prototype = function->get_prototype())
+            {
+                doc = extract_doc_comment(
+                        tokens.data(),
+                        prototype->get_name_token().location)
+                        .value_or("");
+            }
             return hover_item{
               .label = function_signature(*function, type_context),
               .detail = "function",
-              .kind = "function"};
+              .kind = "function",
+              .definition = std::nullopt,
+              .doc = std::move(doc)};
         }
 
         if(target->get_id() == ast::node_identifier::access_expression)
@@ -539,6 +838,7 @@ std::optional<hover_item> find_hover_info(
                         try
                         {
                             auto mod_tokens = slang::lexer::lex(mod_source);
+                            auto mod_trivia = mod_tokens;
                             slang::parser mod_parser;
                             mod_parser.parse(std::move(mod_tokens));
                             if(auto mod_root = mod_parser.get_ast())
@@ -559,13 +859,22 @@ std::optional<hover_item> find_hover_info(
                                 mod_root->declare_functions(mod_types, mod_env);
                                 if(const auto* mod_fn = find_function_in_ast(mod_root.get(), fn_name))
                                 {
+                                    std::string doc;
+                                    if(const auto* mod_proto = mod_fn->get_prototype())
+                                    {
+                                        doc = extract_doc_comment(
+                                                mod_trivia.data(),
+                                                mod_proto->get_name_token().location)
+                                                .value_or("");
+                                    }
                                     return hover_item{
                                       .label = function_signature(*mod_fn, mod_types),
                                       .detail = "function",
                                       .kind = "function",
                                       .definition = lsp_location{
                                         .uri = mod_uri,
-                                        .range = lsp_range{}}};
+                                        .range = lsp_range{}},
+                                      .doc = std::move(doc)};
                                 }
                             }
                         }
@@ -617,6 +926,7 @@ std::optional<hover_item> find_hover_info(
                                 try
                                 {
                                     auto mod_tokens = slang::lexer::lex(mod_source);
+                                    auto mod_trivia = mod_tokens;
                                     slang::parser mod_parser;
                                     mod_parser.parse(std::move(mod_tokens));
                                     if(auto mod_root = mod_parser.get_ast())
@@ -636,13 +946,22 @@ std::optional<hover_item> find_hover_info(
                                         mod_root->declare_functions(mod_types, mod_env);
                                         if(const auto* mod_fn = find_function_in_ast(mod_root.get(), symbol->second.name))
                                         {
+                                            std::string doc;
+                                            if(const auto* mod_proto = mod_fn->get_prototype())
+                                            {
+                                                doc = extract_doc_comment(
+                                                        mod_trivia.data(),
+                                                        mod_proto->get_name_token().location)
+                                                        .value_or("");
+                                            }
                                             return hover_item{
                                               .label = function_signature(*mod_fn, mod_types),
                                               .detail = "function",
                                               .kind = "function",
                                               .definition = lsp_location{
                                                 .uri = mod_uri,
-                                                .range = lsp_range{}}};
+                                                .range = lsp_range{}},
+                                              .doc = std::move(doc)};
                                         }
                                     }
                                 }
@@ -658,10 +977,49 @@ std::optional<hover_item> find_hover_info(
                          environment,
                          type_context))
                     {
+                        std::string doc;
+                        // Imported symbols carry a fully qualified name; the
+                        // declaration lives in the module source.
+                        const std::string qualified_name = symbol->second.qualified_name;
+                        const auto sep = qualified_name.rfind("::");
+                        if(sep != std::string::npos)
+                        {
+                            if(const auto sl_path = resolve_module_source_path(
+                                 file_manager,
+                                 qualified_name.substr(0, sep)))
+                            {
+                                std::ifstream sl_file(*sl_path, std::ios::binary);
+                                std::string mod_source{
+                                  std::istreambuf_iterator<char>(sl_file),
+                                  std::istreambuf_iterator<char>()};
+                                if(!mod_source.empty())
+                                {
+                                    try
+                                    {
+                                        auto mod_tokens = slang::lexer::lex(mod_source);
+                                        if(const auto* decl = find_declaration_token(
+                                             mod_tokens.data(),
+                                             qualified_name.substr(sep + 2)))
+                                        {
+                                            doc = extract_doc_comment(
+                                                    mod_tokens.data(),
+                                                    decl->location)
+                                                    .value_or("");
+                                        }
+                                    }
+                                    catch(const std::exception&)
+                                    {
+                                    }
+                                }
+                            }
+                        }
+
                         return hover_item{
                           .label = *signature,
                           .detail = "function",
-                          .kind = "function"};
+                          .kind = "function",
+                          .definition = std::nullopt,
+                          .doc = std::move(doc)};
                     }
                 }
             }
@@ -673,7 +1031,12 @@ std::optional<hover_item> find_hover_info(
             hover_item item{
               .label = named->get_name(),
               .detail = {},
-              .kind = "variable"};
+              .kind = "variable",
+              .definition = std::nullopt,
+              .doc = extract_doc_comment(
+                       tokens.data(),
+                       named->get_name_token().location)
+                       .value_or("")};
 
             if(target->get_id() == ast::node_identifier::constant_declaration_expression)
             {
@@ -740,6 +1103,7 @@ std::optional<hover_item> find_hover_info(
                                         try
                                         {
                                             auto mod_tokens = slang::lexer::lex(mod_source);
+                                            auto mod_trivia = mod_tokens;
                                             slang::parser mod_parser;
                                             mod_parser.parse(std::move(mod_tokens));
                                             if(auto mod_root = mod_parser.get_ast())
@@ -762,6 +1126,13 @@ std::optional<hover_item> find_hover_info(
                                                 mod_root->evaluate_constant_expressions(mod_types, mod_consts);
                                                 if(const auto* mod_const = find_constant_in_ast(mod_root.get(), sym->second.name))
                                                 {
+                                                    if(mod_const->is_named_expression())
+                                                    {
+                                                        item.doc = extract_doc_comment(
+                                                                     mod_trivia.data(),
+                                                                     mod_const->as_named_expression()->get_name_token().location)
+                                                                     .value_or("");
+                                                    }
                                                     if(item.detail.empty())
                                                     {
                                                         if(const auto tid = mod_types.get_expression_type(*mod_const))
@@ -812,7 +1183,7 @@ std::optional<hover_item> find_hover_info(
         }
     }
 
-    return find_type_hover(tokens, source, pos, type_context);
+    return find_type_hover(tokens, source, pos, type_context, file_manager);
 }
 
 std::string format_hover_result(
@@ -823,15 +1194,45 @@ std::string format_hover_result(
         return "null";
     }
 
+    // Compose the main line following LSP conventions (rust-analyzer, clangd):
+    // the signature or declaration itself, without a redundant kind word.
+    std::string main_line = item->label;
+    if(item->kind == "let"
+       || item->kind == "variable"
+       || item->kind == "field")
+    {
+        if(!item->detail.empty())
+        {
+            main_line = std::format("{}: {}", item->label, item->detail);
+        }
+        if(item->kind == "let")
+        {
+            main_line = std::format("let {}", main_line);
+        }
+    }
+    else if(item->kind == "const" && !item->detail.empty())
+    {
+        main_line = std::format("{}: {}", item->label, item->detail);
+    }
+    else if(item->kind == "type" || item->kind == "struct")
+    {
+        // Struct types render as `struct <name>`, like rust-analyzer and
+        // clangd; builtin types render as the bare name.
+        if(!is_builtin_type_name(item->label) && !item->label.starts_with("struct "))
+        {
+            main_line = std::format("struct {}", item->label);
+        }
+    }
+
     std::string value = std::format(
       "```slang\n{}\n```",
-      item->label);
+      main_line);
 
-    if(!item->detail.empty())
+    if(!item->doc.empty())
     {
         value += std::format(
           "\n\n{}",
-          item->detail);
+          item->doc);
     }
 
     return std::format(
