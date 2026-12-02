@@ -75,11 +75,10 @@ enum class associativity : std::uint8_t
 };
 
 /**
- * Reserved member name for incomplete member accesses parsed in
- * completion mode. Only produced by the parser when a completion
- * hint is set. It never appears in user code parsed normally.
+ * Name for incomplete member accesses parsed in completion mode.
+ * Only produced by the parser when a completion hint is set.
  */
-inline constexpr std::string_view incomplete_member_name = "__slang_incomplete_member__";
+inline constexpr std::string_view incomplete_member_name = "<incomplete member>";
 
 /**
  * Completion hint for LSP-driven parsing.
