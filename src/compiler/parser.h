@@ -75,6 +75,47 @@ enum class associativity : std::uint8_t
 };
 
 /**
+ * Reserved member name for incomplete member accesses parsed in
+ * completion mode. Only produced by the parser when a completion
+ * hint is set. It never appears in user code parsed normally.
+ */
+inline constexpr std::string_view incomplete_member_name = "__slang_incomplete_member__";
+
+/**
+ * Completion hint for LSP-driven parsing.
+ *
+ * When enabled, the parser tolerates an incomplete member access at the
+ * cursor: `expr.` followed by a non-identifier token parses to a member
+ * access whose right-hand side is a variable reference named
+ * `incomplete_member_name`. An identifier token spanning the cursor is
+ * replaced by the same reserved name, so the access being completed can
+ * be found in the AST without patching the source text.
+ */
+struct completion_hint
+{
+    /** Whether completion mode is enabled. */
+    bool enabled{false};
+
+    /** Cursor location for incomplete member accesses. */
+    source_location cursor{1, 1};
+
+    /**
+     * Check whether a token spans the completion cursor. The cursor may
+     * sit anywhere inside the token, including directly after its last
+     * character (the position while typing an identifier).
+     *
+     * @param tok The token to check.
+     * @return Returns true if the token spans the cursor.
+     */
+    bool spans_cursor(const token& tok) const
+    {
+        return tok.location.line == cursor.line
+               && cursor.col >= tok.location.col
+               && cursor.col <= tok.location.col + tok.s.size();
+    }
+};
+
+/**
  * This class implements a recursive descent LL(1) parser.
  * It turns a token stream into an abstract syntax tree.
  */
@@ -102,6 +143,9 @@ protected:
         token,
         std::function<void(void)>>>
       directive_stack{};
+
+    /** Completion hint, see `completion_hint`. Disabled by default. */
+    completion_hint completion{};
 
     /** Find the closing delimiter matching a source-stream delimiter. */
     std::optional<std::size_t> find_matching_delimiter(
@@ -376,9 +420,11 @@ public:
      * Parse tokens from a token stream into an abstract syntax tree.
      *
      * @param tokens The token stream to parse.
+     * @param hint Optional completion hint enabling completion-mode parsing.
      */
     void parse(
-      token_stream tokens);
+      token_stream tokens,
+      const completion_hint& hint = completion_hint{});
 
     /** Get the AST. */
     std::shared_ptr<

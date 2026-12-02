@@ -212,6 +212,48 @@ TEST(completion, array_length_member_completion)
     EXPECT_EQ(completions[0].detail, std::optional<std::string>{"i32"});
 }
 
+TEST(completion, member_access_before_operator)
+{
+    std::string source =
+      "struct Point {\n"
+      "    x: i32,\n"
+      "    y: i32\n"
+      "};\n"
+      "fn main() -> i32 {\n"
+      "    let p: Point = Point { x: 1, y: 2 };\n"
+      "    return p. + 1;\n"
+      "}\n";
+
+    // Cursor right after "p." on line 6 (col 13).
+    slang::lsp::lsp_position pos{.line = 6, .character = 13};
+    const auto completions =
+      slang::lsp::get_completions("file:///test.sl", source, pos);
+
+    ASSERT_EQ(completions.size(), 2u);
+    EXPECT_NE(find_item(completions, "x"), nullptr);
+    EXPECT_NE(find_item(completions, "y"), nullptr);
+}
+
+TEST(completion, access_at_cursor_pinned_by_location)
+{
+    std::string source =
+      "struct A { aa: i32, ab: i32 };\n"
+      "struct B { ba: i32, bb: i32 };\n"
+      "fn f(a: A, b: B) -> i32 {\n"
+      "    return a.aa + b.b;\n"
+      "}\n";
+
+    // Cursor right after "b.b" on line 3 (col 21): the partial member
+    // belongs to `b`, not to the identically named access `a.aa`.
+    slang::lsp::lsp_position pos{.line = 3, .character = 21};
+    const auto completions =
+      slang::lsp::get_completions("file:///test.sl", source, pos);
+
+    ASSERT_EQ(completions.size(), 2u);
+    EXPECT_NE(find_item(completions, "ba"), nullptr);
+    EXPECT_NE(find_item(completions, "bb"), nullptr);
+}
+
 TEST(completion, format_empty_result)
 {
     std::vector<slang::lsp::completion_item> items;

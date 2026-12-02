@@ -94,8 +94,8 @@ bool is_identifier(
         return utils::is_alpha(c.value())
                || c.value() == '_';
     }
-    return utils::is_alnum(c.value())
-           || c.value() == '_';
+
+    return utils::is_ident_char(c.value());
 }
 
 /**

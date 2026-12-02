@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "lsp/json_rpc.h"
+#include "../utils.h"
 
 namespace slang::lsp
 {
@@ -80,8 +81,7 @@ std::string extract_function_name(
     while(start > 0)
     {
         const char c = source[start - 1];
-        if((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
-           || (c >= '0' && c <= '9') || c == '_')
+        if(utils::is_ident_char(c))
         {
             --start;
         }

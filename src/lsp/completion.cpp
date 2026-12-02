@@ -33,6 +33,7 @@
 #include "json_rpc.h"
 #include "completion.h"
 #include "utils.h"
+#include "../utils.h"
 
 namespace ast = slang::ast;
 namespace co = slang::collect;
@@ -52,31 +53,45 @@ namespace slang::lsp
 namespace
 {
 
-constexpr std::string_view completion_marker = "__slang_lsp_completion__";
-
-bool is_ident_char(char c)
-{
-    return (c >= 'a' && c <= 'z')
-           || (c >= 'A' && c <= 'Z')
-           || (c >= '0' && c <= '9')
-           || c == '_';
-}
-
+/** Context of a member access at the cursor, e.g. `expr.`. */
 struct member_access_context
 {
+    /** Whether the cursor sits right after a member access operator. */
     bool is_member_access{false};
+
+    /** Start offset of the identifier region around the cursor. */
     std::size_t ident_start{0};
+
+    /** End offset of the identifier region around the cursor. */
     std::size_t ident_end{0};
+
+    /** The partially typed member name, i.e. the text between `ident_start` and the cursor. */
     std::string prefix;
+
+    /** 1-based line of the cursor, for the parser's completion hint. */
+    std::size_t cursor_line{1};
+
+    /** 1-based byte column of the cursor, for the parser's completion hint. */
+    std::size_t cursor_col{1};
 };
 
+/** Context of a namespace access at the cursor, e.g. `module::sub::`. */
 struct namespace_access_context
 {
+    /** Whether the cursor sits right after a namespace separator. */
     bool is_namespace_access{false};
+
+    /** The qualified module name left of the separator. */
     std::string module_name;
+
+    /** The partially typed name right of the separator. */
     std::string prefix;
 };
 
+/**
+ * Detect whether the cursor sits in a member access (`expr.`),
+ * and split the identifier prefix around it.
+ */
 member_access_context detect_member_access(
   const std::string& source,
   std::size_t offset)
@@ -84,13 +99,15 @@ member_access_context detect_member_access(
     member_access_context ctx;
 
     std::size_t start = offset;
-    while(start > 0 && is_ident_char(source[start - 1]))
+    while(start > 0
+          && utils::is_ident_char(source[start - 1]))
     {
         --start;
     }
 
     std::size_t end = offset;
-    while(end < source.size() && is_ident_char(source[end]))
+    while(end < source.size()
+          && utils::is_ident_char(source[end]))
     {
         ++end;
     }
@@ -99,17 +116,35 @@ member_access_context detect_member_access(
     ctx.ident_end = end;
     ctx.prefix = source.substr(start, offset - start);
 
-    // Check whether there is a '.' immediately before the identifier (allowing horizontal whitespace).
+    // Compute the 1-based line and byte column of the cursor for the parser.
+    ctx.cursor_line = 1;
+    std::size_t line_start = 0;
+    for(std::size_t i = 0; i < offset; ++i)
+    {
+        if(source[i] == '\n')
+        {
+            ++ctx.cursor_line;
+            line_start = i + 1;
+        }
+    }
+    ctx.cursor_col = offset - line_start + 1;
+
+    // Check whether there is a '.' immediately before the identifier
+    // (allowing horizontal whitespace).
     std::size_t dot_check = start;
-    while(dot_check > 0 && (source[dot_check - 1] == ' ' || source[dot_check - 1] == '\t'))
+    while(dot_check > 0
+          && (source[dot_check - 1] == ' '
+              || source[dot_check - 1] == '\t'))
     {
         --dot_check;
     }
 
-    if(dot_check > 0 && source[dot_check - 1] == '.')
+    if(dot_check > 0
+       && source[dot_check - 1] == '.')
     {
         // Guard against '..' if ever present.
-        if(dot_check < 2 || source[dot_check - 2] != '.')
+        if(dot_check < 2
+           || source[dot_check - 2] != '.')
         {
             ctx.is_member_access = true;
         }
@@ -118,12 +153,17 @@ member_access_context detect_member_access(
     return ctx;
 }
 
+/**
+ * Detect whether the cursor sits after a namespace separator (`::`),
+ * collecting the qualified module name and prefix.
+ */
 namespace_access_context detect_namespace_access(
   const std::string& source,
   std::size_t offset)
 {
     std::size_t start = offset;
-    while(start > 0 && is_ident_char(source[start - 1]))
+    while(start > 0
+          && utils::is_ident_char(source[start - 1]))
     {
         --start;
     }
@@ -132,19 +172,27 @@ namespace_access_context detect_namespace_access(
     ctx.prefix = source.substr(start, offset - start);
     std::size_t cursor = start;
     std::vector<std::string> components;
-    while(cursor >= 2 && source.compare(cursor - 2, 2, "::") == 0)
+
+    while(cursor >= 2
+          && source.compare(cursor - 2, 2, "::") == 0)
     {
         cursor -= 2;
         const std::size_t component_end = cursor;
-        while(cursor > 0 && is_ident_char(source[cursor - 1]))
+        while(cursor > 0
+              && utils::is_ident_char(source[cursor - 1]))
         {
             --cursor;
         }
+
         if(cursor == component_end)
         {
             return {};
         }
-        components.emplace_back(source.substr(cursor, component_end - cursor));
+
+        components.emplace_back(
+          source.substr(
+            cursor,
+            component_end - cursor));
     }
 
     if(components.empty())
@@ -158,12 +206,18 @@ namespace_access_context detect_namespace_access(
         {
             ctx.module_name += "::";
         }
+
         ctx.module_name += *it;
     }
+
     ctx.is_namespace_access = true;
     return ctx;
 }
 
+/**
+ * Add the working directory, its `lang` subdirectory, the document's
+ * directory, and the given search paths to the file manager.
+ */
 void configure_file_manager(
   slang::file_manager& file_manager,
   const std::string& uri,
@@ -176,6 +230,7 @@ void configure_file_manager(
         add_search_path(file_manager, current_path);
         add_search_path(file_manager, current_path / "lang");
     }
+
     if(const auto source_path = path_from_file_uri(uri))
     {
         add_search_path(file_manager, source_path->parent_path());
@@ -187,13 +242,19 @@ void configure_file_manager(
     }
 }
 
-std::shared_ptr<ast::expression> try_parse_source(const std::string& source)
+/**
+ * Lex and parse a source string, returning the AST or null
+ * on any error. Optionally in completion mode via `hint`.
+ */
+std::shared_ptr<ast::expression> try_parse_source(
+  const std::string& source,
+  const slang::completion_hint& hint = {})
 {
     try
     {
         slang::token_stream tokens = slang::lexer::lex(source);
         slang::parser parser;
-        parser.parse(std::move(tokens));
+        parser.parse(std::move(tokens), hint);
         return parser.get_ast();
     }
     catch(const std::exception&)
@@ -202,6 +263,10 @@ std::shared_ptr<ast::expression> try_parse_source(const std::string& source)
     }
 }
 
+/**
+ * Find the first access expression whose member reference has the
+ * reserved incomplete member name.
+ */
 ast::access_expression* find_completion_access(
   ast::expression* expr,
   std::string_view marker_name)
@@ -215,7 +280,9 @@ ast::access_expression* find_completion_access(
     {
         auto* access = expr->as_access_expression();
         auto* rhs = access->get_right_expression();
-        if(rhs && rhs->get_id() == ast::node_identifier::variable_reference_expression)
+
+        if(rhs
+           && rhs->get_id() == ast::node_identifier::variable_reference_expression)
         {
             const auto* var_ref = static_cast<const ast::variable_reference_expression*>(rhs);
             if(var_ref->get_name() == marker_name)
@@ -223,10 +290,12 @@ ast::access_expression* find_completion_access(
                 return access;
             }
         }
+
         if(auto* found = find_completion_access(access->get_left_expression(), marker_name))
         {
             return found;
         }
+
         if(auto* found = find_completion_access(access->get_right_expression(), marker_name))
         {
             return found;
@@ -244,6 +313,10 @@ ast::access_expression* find_completion_access(
     return nullptr;
 }
 
+/**
+ * Check whether `target` appears anywhere in the expression tree
+ * rooted at `root`.
+ */
 bool contains_expression(
   const ast::expression* root,
   const ast::expression* target)
@@ -252,16 +325,19 @@ bool contains_expression(
     {
         return false;
     }
+
     if(root == target)
     {
         return true;
     }
+
     if(root->get_id() == ast::node_identifier::access_expression)
     {
         const auto* access = root->as_access_expression();
         return contains_expression(access->get_left_expression(), target)
                || contains_expression(access->get_right_expression(), target);
     }
+
     for(const ast::expression* child: root->get_children())
     {
         if(contains_expression(child, target))
@@ -269,9 +345,14 @@ bool contains_expression(
             return true;
         }
     }
+
     return false;
 }
 
+/**
+ * Compute struct field (or array `length`) completions for the member
+ * access at the cursor, recovering from incomplete syntax as needed.
+ */
 std::vector<completion_item> get_member_completions(
   const std::string& uri,
   const std::string& source,
@@ -319,24 +400,31 @@ std::vector<completion_item> get_member_completions(
         }
 
         ast::access_expression* target_access =
-          find_completion_access(root.get(), completion_marker);
-        if(!target_access || !target_access->get_left_expression())
+          find_completion_access(
+            root.get(),
+            incomplete_member_name);
+        if(!target_access
+           || !target_access->get_left_expression())
         {
             return std::nullopt;
         }
 
-        auto lhs_type = type_context.get_expression_type(*target_access->get_left_expression());
+        auto lhs_type = type_context.get_expression_type(
+          *target_access->get_left_expression());
         if(!lhs_type.has_value())
         {
             try
             {
                 lhs_type =
-                  target_access->get_left_expression()->type_check(type_context, environment);
+                  target_access->get_left_expression()->type_check(
+                    type_context,
+                    environment);
             }
             catch(const std::exception&)
             {
             }
         }
+
         if(!lhs_type.has_value())
         {
             for(ast::expression* child: root->get_children())
@@ -345,15 +433,19 @@ std::vector<completion_item> get_member_completions(
                 {
                     try
                     {
-                        child->type_check(type_context, environment);
+                        child->type_check(
+                          type_context,
+                          environment);
                     }
                     catch(const std::exception&)
                     {
                     }
+
                     break;
                 }
             }
-            lhs_type = type_context.get_expression_type(*target_access->get_left_expression());
+            lhs_type = type_context.get_expression_type(
+              *target_access->get_left_expression());
         }
 
         if(!lhs_type.has_value())
@@ -364,13 +456,15 @@ std::vector<completion_item> get_member_completions(
         std::vector<completion_item> items;
         if(type_context.is_array(*lhs_type))
         {
-            if(ctx.prefix.empty() || std::string_view{"length"}.starts_with(ctx.prefix))
+            if(ctx.prefix.empty()
+               || std::string_view{"length"}.starts_with(ctx.prefix))
             {
                 items.push_back(completion_item{
                   .label = "length",
                   .kind = "field",
                   .detail = "i32"});
             }
+
             return items;
         }
 
@@ -384,7 +478,8 @@ std::vector<completion_item> get_member_completions(
 
             for(const auto& field: info->fields)
             {
-                if(ctx.prefix.empty() || field.name.starts_with(ctx.prefix))
+                if(ctx.prefix.empty()
+                   || field.name.starts_with(ctx.prefix))
                 {
                     std::optional<std::string> detail;
                     if(type_context.get_type_info(field.type).has_value())
@@ -399,31 +494,24 @@ std::vector<completion_item> get_member_completions(
                 }
             }
         }
-        return items;
-    };
 
-    auto patch_source = [&](std::string_view input)
-    {
-        return std::string{input.substr(0, ctx.ident_start)}
-               + std::string{completion_marker}
-               + std::string{input.substr(ctx.ident_end)};
+        return items;
     };
 
     auto needs_statement_terminator = [&]
     {
-        if(!ctx.prefix.empty())
-        {
-            return false;
-        }
-
-        const std::string_view suffix{source.data() + ctx.ident_end, source.size() - ctx.ident_end};
+        const std::string_view suffix{
+          source.data() + ctx.ident_end,
+          source.size() - ctx.ident_end};
         std::size_t next = 0;
+
         while(next < suffix.size()
               && (suffix[next] == ' ' || suffix[next] == '\t'
                   || suffix[next] == '\r' || suffix[next] == '\n'))
         {
             ++next;
         }
+
         if(next == suffix.size() || suffix[next] == '}')
         {
             return true;
@@ -431,68 +519,74 @@ std::vector<completion_item> get_member_completions(
 
         constexpr std::string_view statement_keywords[] = {
           "return", "let", "const", "if", "while", "for", "break", "continue"};
+
         for(const auto keyword: statement_keywords)
         {
             if(suffix.substr(next).starts_with(keyword)
                && (next + keyword.size() == suffix.size()
-                   || !is_ident_char(suffix[next + keyword.size()])))
+                   || !utils::is_ident_char(suffix[next + keyword.size()])))
             {
                 return true;
             }
         }
+
         return false;
     };
 
-    const bool add_terminator = needs_statement_terminator();
-    std::string patched_source = patch_source(source);
-    if(add_terminator)
+    const slang::completion_hint completion_hint{
+      true, {ctx.cursor_line, ctx.cursor_col}};
+
+    std::string candidate = source;
+    if(needs_statement_terminator())
     {
-        patched_source.insert(ctx.ident_start + completion_marker.size(), ";");
+        candidate.insert(ctx.ident_end, ";");
     }
-    auto root = try_parse_source(patched_source);
+
     auto count_open_braces = [](const std::string& input)
     {
         const auto tokens = slang::lexer::lex(input);
         std::size_t open_braces = 0;
+
         for(const auto& token: tokens.data())
         {
             if(token.s == "{")
             {
                 ++open_braces;
             }
-            else if(token.s == "}" && open_braces > 0)
+            else if(token.s == "}"
+                    && open_braces > 0)
             {
                 --open_braces;
             }
         }
+
         return open_braces;
     };
 
-    const std::size_t open_braces = count_open_braces(patched_source);
+    auto root = try_parse_source(candidate, completion_hint);
+    const std::size_t open_braces = count_open_braces(candidate);
     if(open_braces > 0)
     {
-        std::string recovered_source = patched_source;
+        std::string recovered_source = candidate;
         recovered_source.append(open_braces, '}');
-        if(auto recovered_root = try_parse_source(recovered_source);
+        if(auto recovered_root = try_parse_source(recovered_source, completion_hint);
            recovered_root
-           && find_completion_access(recovered_root.get(), completion_marker))
+           && find_completion_access(recovered_root.get(), incomplete_member_name))
         {
             root = std::move(recovered_root);
-            patched_source = std::move(recovered_source);
+            candidate = std::move(recovered_source);
         }
     }
 
     if(!root)
     {
-        std::string completed_candidate =
-          std::string{source.substr(0, ctx.ident_start)}
-          + std::string{completion_marker} + ";"
-          + source.substr(ctx.ident_end);
-        completed_candidate.append(count_open_braces(completed_candidate), '}');
-        root = try_parse_source(completed_candidate);
+        std::string terminated_candidate = source;
+        terminated_candidate.insert(ctx.ident_end, ";");
+        terminated_candidate.append(count_open_braces(terminated_candidate), '}');
+        root = try_parse_source(terminated_candidate, completion_hint);
         if(root)
         {
-            patched_source = std::move(completed_candidate);
+            candidate = std::move(terminated_candidate);
         }
     }
     if(!root)
@@ -500,46 +594,48 @@ std::vector<completion_item> get_member_completions(
         return {};
     }
 
-    if(auto items = analyze(root, patched_source))
+    if(auto items = analyze(root, candidate))
     {
         return *items;
     }
 
-    const std::size_t cursor_line = static_cast<std::size_t>(
-      std::count(source.begin(), source.begin() + static_cast<std::ptrdiff_t>(ctx.ident_start), '\n'));
     for(const ast::expression* child: root->get_children())
     {
         const auto child_location = child->get_location();
-        if(child_location.line <= cursor_line + 1)
+        if(child_location.line <= ctx.cursor_line)
         {
             continue;
         }
 
         std::size_t next_declaration_offset = 0;
         std::size_t line = 1;
-        while(line < child_location.line && next_declaration_offset < source.size())
+        while(line < child_location.line
+              && next_declaration_offset < source.size())
         {
             if(source[next_declaration_offset++] == '\n')
             {
                 ++line;
             }
         }
+
         const std::string truncated_source = source.substr(0, next_declaration_offset);
-        const std::string truncated_patched_source = patch_source(truncated_source);
-        if(auto truncated_root = try_parse_source(truncated_patched_source))
+        if(auto truncated_root = try_parse_source(truncated_source, completion_hint))
         {
-            if(auto items = analyze(truncated_root, truncated_patched_source))
+            if(auto items = analyze(truncated_root, truncated_source))
             {
                 return *items;
             }
         }
+
         break;
     }
 
     return {};
 }
 
-std::string symbol_kind_string(sema::symbol_type type)
+/** Map a semantic symbol type to its completion item kind string. */
+std::string symbol_kind_string(
+  sema::symbol_type type)
 {
     switch(type)
     {
@@ -558,10 +654,13 @@ std::string symbol_kind_string(sema::symbol_type type)
     case sema::symbol_type::macro_argument:
         return "identifier";
     }
+
     return "identifier";
 }
 
-std::string completion_kind_string(module_::symbol_type type)
+/** Map a module export symbol type to its completion item kind string. */
+std::string completion_kind_string(
+  module_::symbol_type type)
 {
     switch(type)
     {
@@ -576,59 +675,74 @@ std::string completion_kind_string(module_::symbol_type type)
     case module_::symbol_type::macro:
         return "identifier";
     }
+
     return "identifier";
 }
 
-int completion_kind_code(std::string_view kind)
+/**  Map a completion item kind string to its LSP `CompletionItemKind` numeric code. */
+int completion_kind_code(
+  std::string_view kind)
 {
     if(kind == "text")
     {
         return 1;
     }
+
     if(kind == "method")
     {
         return 2;
     }
+
     if(kind == "function")
     {
         return 3;
     }
+
     if(kind == "constructor")
     {
         return 4;
     }
+
     if(kind == "field")
     {
         return 5;
     }
+
     if(kind == "variable" || kind == "identifier")
     {
         return 6;
     }
+
     if(kind == "class" || kind == "type")
     {
         return 7;
     }
+
     if(kind == "interface")
     {
         return 8;
     }
+
     if(kind == "module")
     {
         return 9;
     }
+
     if(kind == "property")
     {
         return 10;
     }
+
     if(kind == "constant")
     {
         return 21;
     }
+
     if(kind == "struct")
     {
         return 22;
     }
+
     return 6;
 }
 
@@ -651,17 +765,28 @@ std::vector<completion_item> get_completions(
         const auto member_ctx = detect_member_access(source, offset);
         if(member_ctx.is_member_access)
         {
-            return get_member_completions(uri, source, member_ctx, search_paths);
+            return get_member_completions(
+              uri,
+              source,
+              member_ctx,
+              search_paths);
         }
 
         const auto namespace_ctx = detect_namespace_access(source, offset);
         if(namespace_ctx.is_namespace_access)
         {
             slang::file_manager file_manager;
-            configure_file_manager(file_manager, uri, search_paths);
+            configure_file_manager(
+              file_manager,
+              uri,
+              search_paths);
+
             ld::context loader{file_manager};
             const auto& module =
-              loader.resolve_module(namespace_ctx.module_name, false).get_module();
+              loader.resolve_module(
+                      namespace_ctx.module_name,
+                      false)
+                .get_module();
 
             std::vector<completion_item> result;
             std::unordered_set<std::string> seen_names;
@@ -683,22 +808,29 @@ std::vector<completion_item> get_completions(
         auto root = try_parse_source(source);
         if(!root && member_ctx.ident_end <= source.size())
         {
-            std::string with_semi =
-              source.substr(0, member_ctx.ident_end)
-              + ";"
-              + source.substr(member_ctx.ident_end);
+            const std::string with_semi =
+              std::format(
+                "{};{}",
+                source.substr(0, member_ctx.ident_end),
+                source.substr(member_ctx.ident_end));
             root = try_parse_source(with_semi);
         }
+
         if(!root)
         {
             return {};
         }
 
         diag::context diagnostics;
-        diagnostics.register_file(uri, source);
+        diagnostics.register_file(
+          uri,
+          source);
 
         slang::file_manager file_manager;
-        configure_file_manager(file_manager, uri, search_paths);
+        configure_file_manager(
+          file_manager,
+          uri,
+          search_paths);
 
         ld::context loader{file_manager};
         sema::env environment;
@@ -719,9 +851,13 @@ std::vector<completion_item> get_completions(
             root->collect_names(collector);
             resolver.resolve_imports(loader);
             root->resolve_names(resolver);
-            root->declare_types(type_context, environment);
+            root->declare_types(
+              type_context,
+              environment);
             root->define_types(type_context);
-            root->declare_functions(type_context, environment);
+            root->declare_functions(
+              type_context,
+              environment);
         }
         catch(const std::exception&)
         {
@@ -733,14 +869,18 @@ std::vector<completion_item> get_completions(
 
         for(const auto& [sym_id, sym_info]: environment.symbol_table)
         {
-            if(sym_info.name.empty() || sym_info.name == completion_marker)
+            if(sym_info.name.empty()
+               || sym_info.name == incomplete_member_name)
             {
                 continue;
             }
-            if(!member_ctx.prefix.empty() && !sym_info.name.starts_with(member_ctx.prefix))
+
+            if(!member_ctx.prefix.empty()
+               && !sym_info.name.starts_with(member_ctx.prefix))
             {
                 continue;
             }
+
             if(seen_names.insert(sym_info.name).second)
             {
                 result.push_back(completion_item{
