@@ -114,7 +114,7 @@ bool package::is_valid_name_component(
       name | std::views::drop(1),
       [](char ch)
       {
-          return ch == '_' || utils::is_alnum(ch);
+          return utils::is_ident_char(ch);
       });
 }
 

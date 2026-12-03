@@ -50,6 +50,23 @@ static bool is_keyword(const std::string& s)
 }
 
 /**
+ * Check whether a token cannot continue an expression. When such a token
+ * follows a member access operator, the access is incomplete.
+ *
+ * @param tok The token to check.
+ * @return Returns true if the token ends an expression.
+ */
+static bool ends_expression(const token& tok)
+{
+    return tok.type == token_type::eof
+           || tok.s == ";"
+           || tok.s == "}"
+           || tok.s == ")"
+           || tok.s == ","
+           || tok.s == "]";
+}
+
+/**
  * Check whether a name can be used as an identifier and throw a syntax_error
  * if this is not the case.
  *
@@ -1007,12 +1024,21 @@ std::unique_ptr<ast::expression> parser::parse_block_stmt()
 
     if(current_token->s != ";")
     {
-        throw syntax_error(
-          *current_token,
-          std::format(
-            "Expected ';', got {}.",
-            current_token->describe()))
-          .with_label("expected ';'");
+        // In completion mode a trailing statement terminator may be missing
+        // while the user is typing, e.g. `p.` as the last statement of a block.
+        if(!(completion.enabled
+             && (current_token->type == token_type::eof
+                 || current_token->s == "}")))
+        {
+            throw syntax_error(
+              *current_token,
+              std::format(
+                "Expected ';', got {}.",
+                current_token->describe()))
+              .with_label("expected ';'");
+        }
+
+        return stmt;
     }
     get_next_token();
 
@@ -1168,6 +1194,24 @@ std::unique_ptr<ast::expression> parser::parse_bin_op_rhs(
 
         bool is_assignment = assignment_operators.contains(bin_op.s);
         bool is_access = (bin_op.s == ".");
+
+        if(is_access && completion.enabled
+           && current_token->type != token_type::identifier)
+        {
+            // Incomplete member access, e.g. `(expr).` at the completion
+            // cursor: synthesize the member without consuming the token.
+            token member;
+            member.s = std::string{incomplete_member_name};
+            member.type = token_type::identifier;
+            member.location = completion.cursor;
+
+            lhs = std::make_unique<ast::access_expression>(
+              std::move(lhs),
+              std::make_unique<ast::variable_reference_expression>(
+                std::move(member)));
+
+            continue;
+        }
 
         std::unique_ptr<ast::expression> rhs = parse_unary(is_access);
 
@@ -1348,6 +1392,15 @@ std::unique_ptr<ast::expression> parser::parse_identifier_expression()
     token identifier = *current_token;
     get_next_token();    // skip identifier
 
+    if(completion.enabled
+       && identifier.type == token_type::identifier
+       && completion.spans_cursor(identifier))
+    {
+        // In completion mode the identifier at the cursor is the member
+        // being completed, e.g. the right-hand side of `(expr).`.
+        identifier.s = std::string{incomplete_member_name};
+    }
+
     if(current_token->s == "(")    // function call or macro invocation.
     {
         const auto argument_opening_delimiter = *current_token;
@@ -1438,7 +1491,13 @@ std::unique_ptr<ast::expression> parser::parse_identifier_expression()
 
         if(current_token->type != token_type::identifier)
         {
-            throw syntax_error(*current_token, "Expected <identifier>.");
+            if(!completion.enabled)
+            {
+                throw syntax_error{*current_token, "Expected <identifier>."};
+            }
+
+            // Incomplete member access: parse_access_expression synthesizes
+            // the member at the cursor without consuming the current token.
         }
 
         return parse_access_expression(
@@ -1542,21 +1601,43 @@ std::unique_ptr<ast::expression> parser::parse_identifier_expression()
 // access_expression ::= identifier
 //                     | identifier '.' access_expression
 //                     | '(' identifier 'as' type_expr ')' '.' access_expression
+//
+// In completion mode an incomplete access is allowed: `expr '.'` followed
+// by a non-identifier token parses to a member access whose right-hand
+// side is a variable reference named `incomplete_member_name`, located at
+// the completion cursor. An identifier spanning the cursor is replaced by
+// the same reserved name.
 std::unique_ptr<ast::expression> parser::parse_access_expression(
   std::unique_ptr<ast::expression> lhs)
 {
     while(true)
     {
+        token identifier;
         if(current_token->type != token_type::identifier)
         {
-            throw syntax_error(
-              *current_token,
-              "Expected <identifier>.");
+            if(!completion.enabled)
+            {
+                throw syntax_error{
+                  *current_token,
+                  "Expected <identifier>."};
+            }
+
+            // Incomplete member access: synthesize the member at the cursor
+            // without consuming the current token.
+            identifier.s = std::string{incomplete_member_name};
+            identifier.type = token_type::identifier;
+            identifier.location = completion.cursor;
         }
+        else
+        {
+            identifier = *current_token;
+            if(completion.enabled && completion.spans_cursor(*current_token))
+            {
+                identifier.s = std::string{incomplete_member_name};
+            }
 
-        token identifier = *current_token;
-
-        get_next_token();
+            get_next_token();
+        }
 
         lhs = std::make_unique<ast::access_expression>(
           std::move(lhs),
@@ -1989,9 +2070,11 @@ void parser::pop_directive()
 }
 
 void parser::parse(
-  token_stream tokens)
+  token_stream tokens,
+  const completion_hint& hint)
 {
     this->tokens = std::move(tokens);
+    completion = hint;
     token_index = 0;
     directive_stack.clear();
 

@@ -19,16 +19,19 @@
       "include": "#keywords"
     },
     {
-      "include": "#types"
-    },
-    {
-      "include": "#functions"
+      "include": "#constants"
     },
     {
       "include": "#macros"
     },
     {
-      "include": "#constants"
+      "include": "#paths"
+    },
+    {
+      "include": "#types"
+    },
+    {
+      "include": "#functions"
     },
     {
       "include": "#operators"
@@ -125,6 +128,26 @@
         }
       ]
     },
+    "paths": {
+      "patterns": [
+        {
+          "name": "entity.name.namespace.slang",
+          "match": "(?<=import )[A-Za-z_][A-Za-z0-9_]*"
+        },
+        {
+          "name": "entity.name.namespace.slang",
+          "match": "\\b[A-Za-z_][A-Za-z0-9_]*(?=\\s*::)"
+        },
+        {
+          "name": "entity.name.function.call.slang",
+          "match": "(?<=::)[A-Za-z_][A-Za-z0-9_]*(?=\\s*\\()"
+        },
+        {
+          "name": "entity.name.type.slang",
+          "match": "(?<=::)[A-Za-z_][A-Za-z0-9_]*"
+        }
+      ]
+    },
     "types": {
       "patterns": [
         {
@@ -132,24 +155,28 @@
           "match": "\\b(?:void|str|i8|i16|i32|i64|u8|u16|u32|u64|f32|f64)\\b"
         },
         {
-          "name": "storage.type.user.slang",
-          "match": "(?<=: )\\b[A-Z][A-Za-z0-9_]*\\b|(?<=:)\\b[A-Z][A-Za-z0-9_]*\\b"
+          "name": "entity.name.type.slang",
+          "match": "(?<=struct )[A-Za-z_][A-Za-z0-9_]*"
         },
         {
-          "name": "storage.type.user.slang",
-          "match": "(?<=-> )\\b[A-Za-z_][A-Za-z0-9_]*\\b|(?<=->)\\b[A-Za-z_][A-Za-z0-9_]*\\b"
+          "name": "entity.name.type.slang",
+          "match": "(?<=: )[A-Za-z_][A-Za-z0-9_]*(?!\\w*::)|(?<=:)[A-Za-z_][A-Za-z0-9_]*(?!\\w*::)"
+        },
+        {
+          "name": "entity.name.type.slang",
+          "match": "(?<=-> )[A-Za-z_][A-Za-z0-9_]*(?!\\w*::)|(?<=->)[A-Za-z_][A-Za-z0-9_]*(?!\\w*::)"
         }
       ]
     },
     "functions": {
       "patterns": [
         {
-          "name": "entity.name.function.definition.slang",
-          "match": "\\bfn\\s+([A-Za-z_][A-Za-z0-9_]*)\\b"
+          "name": "entity.name.function.slang",
+          "match": "(?<=fn )[A-Za-z_][A-Za-z0-9_]*"
         },
         {
           "name": "entity.name.function.call.slang",
-          "match": "\\b([A-Za-z_][A-Za-z0-9_]*)\\s*(?=\\()"
+          "match": "\\b[A-Za-z_][A-Za-z0-9_]*(?=\\s*\\()"
         }
       ]
     },

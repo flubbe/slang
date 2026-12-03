@@ -41,7 +41,7 @@ void command::validate_name() const
 {
     for(const auto& c: name)
     {
-        if(c != '_' && !utils::is_alpha(c))
+        if(!utils::is_ident_char(c))
         {
             throw std::runtime_error(std::format("Invalid command name '{}'.", name));
         }
