@@ -1,4 +1,5 @@
-"""End-to-end LSP hover tests against the slang executable.
+"""
+End-to-end LSP hover tests against the slang executable.
 
 Launch the actual ``lsp --server`` executable, open a document via
 ``textDocument/didOpen``, send ``textDocument/hover`` requests and
@@ -22,7 +23,7 @@ _HERE = Path(__file__).parent.resolve()
 
 sys.path.insert(0, str(_HERE))  # ``import client`` works.
 
-import client  # LspClient, LspError.
+import client  # LspClient.
 
 _exe = os.environ.get("SLANG_EXE_PATH")
 if _exe:

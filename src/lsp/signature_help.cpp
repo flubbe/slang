@@ -8,14 +8,13 @@
  * \license Distributed under the MIT software license (see accompanying LICENSE.txt).
  */
 
-#include "signature_help.h"
-
 #include <cctype>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "lsp/json_rpc.h"
+#include "signature_help.h"
 #include "../utils.h"
 
 namespace slang::lsp
@@ -61,22 +60,28 @@ std::string extract_function_name(
                 open_paren = i;
                 break;
             }
-            if(source[i] == ')' || source[i] == ';' || source[i] == '\n')
+
+            if(source[i] == ')'
+               || source[i] == ';'
+               || source[i] == '\n')
             {
                 return {};
             }
         }
     }
+
     if(open_paren == std::string::npos)
     {
         return {};
     }
 
     std::size_t end = open_paren;
-    while(end > 0 && std::isspace(static_cast<unsigned char>(source[end - 1])))
+    while(end > 0
+          && std::isspace(static_cast<unsigned char>(source[end - 1])))
     {
         --end;
     }
+
     std::size_t start = end;
     while(start > 0)
     {
@@ -90,6 +95,7 @@ std::string extract_function_name(
             break;
         }
     }
+
     return source.substr(start, end - start);
 }
 
@@ -103,13 +109,17 @@ std::optional<signature_info> get_signature_help(
     const std::size_t offset = position_to_offset(source, pos);
     std::string func_name = extract_function_name(source, offset);
     if(func_name.empty())
+    {
         return std::nullopt;
+    }
 
     /// Build a basic signature info.
     signature_info sig;
     sig.label = "fn " + func_name + "(...)";
     sig.label_detail = func_name;
-    sig.parameters.push_back({.name = "arg", .type = "unknown"});
+    sig.parameters.push_back(
+      {.name = "arg",
+       .type = "unknown"});
 
     return sig;
 }
@@ -118,7 +128,9 @@ std::string format_signature_help_result(
   const std::optional<signature_info>& sig)
 {
     if(!sig.has_value())
+    {
         return std::string{"{}"};
+    }
 
     std::string result;
     result += "{\"label\":\"";
@@ -127,11 +139,17 @@ std::string format_signature_help_result(
     for(char c: sig->label)
     {
         if(c == '"')
+        {
             result += "\\\"";
+        }
         else if(c == '\\')
+        {
             result += "\\\\";
+        }
         else
+        {
             result += c;
+        }
     }
     result += "\",\"parameters\":[";
 
@@ -142,27 +160,44 @@ std::string format_signature_help_result(
         {
             result += ",";
         }
+
         const auto& param = sig->parameters[i];
         result += "{\"name\":\"";
+
         for(char c: param.name)
         {
             if(c == '"')
+            {
                 result += "\\\"";
+            }
             else if(c == '\\')
+            {
                 result += "\\\\";
+            }
             else
+            {
                 result += c;
+            }
         }
+
         result += "\",\"type\":\"";
+
         for(char c: param.type)
         {
             if(c == '"')
+            {
                 result += "\\\"";
+            }
             else if(c == '\\')
+            {
                 result += "\\\\";
+            }
             else
+            {
                 result += c;
+            }
         }
+
         result += "\"}";
     }
 

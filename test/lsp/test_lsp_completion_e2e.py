@@ -108,12 +108,7 @@ def test_completion_imported_struct_members_e2e(lsp: client.LspClient) -> None:
 
 def test_completion_after_namespace_separator_e2e(lsp: client.LspClient) -> None:
     uri = (_HERE / "fixtures" / "completion_namespace.sl").as_uri()
-    source = (
-        "import std;\n"
-        "fn inspect() -> void {\n"
-        "    std::\n"
-        "}\n"
-    )
+    source = "import std;\nfn inspect() -> void {\n    std::\n}\n"
     lsp.send_notification(
         "textDocument/didOpen",
         {"textDocument": {"uri": uri, "version": 1, "text": source}},

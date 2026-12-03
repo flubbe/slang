@@ -199,6 +199,7 @@ add_gtest_executable(test_builtins
 
 if(APPLE AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$")
     add_gtest_executable(test_jit_apple_aarch64
+        test_jit_apple_aarch64.cpp
         ../src/archives/file.cpp
         ../src/interpreter/gc.cpp
         ../src/jit/cfg.cpp
@@ -208,7 +209,6 @@ if(APPLE AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$")
         ../src/shared/module.cpp
         ../src/shared/opcodes.cpp
         ../src/filemanager.cpp
-        test_jit_apple_aarch64.cpp
     )
     target_link_libraries(test_jit_apple_aarch64 PRIVATE slang_shared_core Microsoft.GSL::GSL)
     set_tests_properties(jit_apple_aarch64
@@ -219,6 +219,7 @@ endif()
 
 if(UNIX AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
     add_gtest_executable(test_jit_x86_64_sysv
+        test_jit_x86_64_sysv.cpp
         ../src/archives/file.cpp
         ../src/interpreter/gc.cpp
         ../src/jit/cfg.cpp
@@ -228,7 +229,6 @@ if(UNIX AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
         ../src/shared/module.cpp
         ../src/shared/opcodes.cpp
         ../src/filemanager.cpp
-        test_jit_x86_64_sysv.cpp
     )
     target_link_libraries(test_jit_x86_64_sysv PRIVATE slang_shared_core Microsoft.GSL::GSL)
     set_tests_properties(jit_x86_64_sysv
@@ -663,15 +663,15 @@ find_package(Python3 REQUIRED COMPONENTS Interpreter)
 add_test(
     NAME lsp_hover_e2e
     COMMAND
-        ${CMAKE_COMMAND} -E env
-        "SLANG_EXE_PATH=$<TARGET_FILE:slang>"
-        ${Python3_EXECUTABLE} -m pytest -q
-        ${CMAKE_CURRENT_SOURCE_DIR}/lsp
+    ${CMAKE_COMMAND} -E env
+    "SLANG_EXE_PATH=$<TARGET_FILE:slang>"
+    ${Python3_EXECUTABLE} -m pytest -q
+    ${CMAKE_CURRENT_SOURCE_DIR}/lsp
 )
 set_tests_properties(
     lsp_hover_e2e
     PROPERTIES
-        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/..
-        TIMEOUT 30
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/..
+    TIMEOUT 30
 )
 set_tests_properties("check formatting (test)" PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/..)

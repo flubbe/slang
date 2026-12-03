@@ -9,14 +9,9 @@ from collections import deque
 from pathlib import Path
 from typing import Any, Self
 
-# ---------------------------------------------------------------------------
-#  LspError — raised for client-side / transport errors.
-# ---------------------------------------------------------------------------
-
 # Module-level executable path — overridden by the test harness
 # (via ``set_exe_path``) or by the ``SLANG_EXE_PATH`` environment
 # variable at import time.
-
 _exe_path: Path = Path("build/Debug/slang").absolute()  # default fallback.
 
 
@@ -55,22 +50,18 @@ class LspClient:
         # Single condition variable — ``self`` as its internal lock.
         self._cv: threading.Condition = threading.Condition()
 
-    # .......................................................................
-    #  Factory — launch the ``lsp --server`` subprocess.
-    # .......................................................................
-
     @staticmethod
     def launch_server(
         exe_path: Path | str | None = None,
     ) -> LspClient:
-        """Launch *exe_path* as ``lsp --server`` and return a
+        """
+        Launch *exe_path* as ``lsp --server`` and return a
         configured :class:`LspClient` whose stdin/stdout are
         connected to the child process.
 
-        *``exe_path``* may be omitted (the method returns a
-        "stub" with no active subprocess) — in that case it
-        falls back to the module-level ``_exe_path`` variable,
-        which the test harness sets via ``set_exe_path()``.
+        *``exe_path``* may be omitted — in that case it falls
+        back to the module-level ``_exe_path`` variable, which
+        the test harness sets via ``set_exe_path()``.
 
         Parameters
         ----------
@@ -79,8 +70,11 @@ class LspClient:
 
         Raises
         ------
+        FileNotFoundError
+            If no path is provided and the fallback is unset, or if
+            the resolved path does not exist.
         LspError
-            If no path is provided and no fallback is set.
+            If the child's stdin/stdout cannot be opened.
         """
         if not exe_path:
             exe_path = _exe_path
@@ -108,10 +102,6 @@ class LspClient:
             stdout_fd=proc.stdout.fileno(),
             server_process=proc,
         )
-
-    # .......................................................................
-    #  Lifecycle: __enter__ / __exit__
-    # .......................................................................
 
     def __enter__(self) -> Self:
         """Start the reader thread and send ``initialize``."""
@@ -153,12 +143,9 @@ class LspClient:
             self.process.kill()
             self.process.wait()
 
-    # .......................................................................
-    #  Init handshake
-    # .......................................................................
-
     def wait_for_init(self) -> bool:
-        """Block until the server's ``initialize`` response arrives,
+        """
+        Block until the server's ``initialize`` response arrives,
         send the ``initialized`` notification, and return ``True``.
 
         If the server crashes or never responds, return ``False``.
@@ -187,16 +174,13 @@ class LspClient:
 
         return False
 
-    # .......................................................................
-    #  Background reader thread
-    # .......................................................................
-
     def _reader_loop(self) -> None:
-        """Continuously read framed messages from stdout.
+        """
+        Continuously read framed messages from stdout.
 
-        Responses (with an ``id``) go into the shared queue and the
-        condition is notified.  Notifications (without ``id``) are
-        silently consumed.
+        Responses (with an ``id``) go into the response queue and
+        notifications (without ``id``) into the notification queue;
+        the condition is notified for each message.
         """
         read_buf = b""
         while self._running:
@@ -265,12 +249,9 @@ class LspClient:
         if self._reader_thread and self._reader_thread.is_alive():
             self._reader_thread.join(timeout=0.5 if not force else 0)
 
-    # .......................................................................
-    #  Requests (synchronous)
-    # .......................................................................
-
     def send_request(self, method: str, params: dict | None = None) -> dict[str, Any]:
-        """Send a JSON-RPC *request* and block until the server
+        """
+        Send a JSON-RPC *request* and block until the server
         responds.
 
         The main thread writes the frame to stdin, then blocks on
@@ -322,10 +303,6 @@ class LspClient:
 
         raise LspError("Timed out waiting for server response.")
 
-    # .......................................................................
-    #  Notifications (fire-and-forget)
-    # .......................................................................
-
     def send_notification(
         self,
         method: str,
@@ -343,7 +320,8 @@ class LspClient:
         self._send_frame_sync(payload)
 
     def wait_for_diagnostics(self, timeout: float = 10.0) -> dict[str, Any] | None:
-        """Block until a
+        """
+        Block until a
         ``textDocument/publishDiagnostics`` notification arrives (or
         *timeout* seconds elapse).  Returns the ``params`` dict, or
         ``None``.
@@ -358,13 +336,11 @@ class LspClient:
                 self._cv.wait(timeout=0.02)
         return None
 
-    # .......................................................................
-    #  Frame I/O
-    # .......................................................................
-
     def _send_frame_sync(self, payload: bytes) -> None:
-        """Write a framed message to stdin.  No lock needed —
-        ``os.write`` is atomic for small payloads."""
+        """
+        Write a framed message to stdin.  No lock needed —
+        ``os.write`` is atomic for small payloads.
+        """
         header = (f"Content-Length: {len(payload)}\r\n\r\n").encode()
         written = os.write(self.stdin_fd, header + payload)
         if written != len(header) + len(payload):
@@ -372,13 +348,11 @@ class LspClient:
                 f"Partial write: expected {len(header) + len(payload)}, got {written}"
             )
 
-    # .......................................................................
-    #  Init / Shutdown internals (caller must hold _cv)
-    # .......................................................................
-
     def _shutdown_internal(self) -> None:
-        """Send ``shutdown`` request + ``exit``.  Caller must hold
-        ``self._cv``."""
+        """
+        Send ``shutdown`` request + ``exit``.  Caller must hold
+        ``self._cv``.
+        """
         try:
             payload = json.dumps(
                 {
@@ -403,8 +377,10 @@ class LspClient:
             pass
 
     def _send_init_notification(self) -> None:
-        """Send the ``initialized`` notification.  Caller must hold
-        ``self._cv``."""
+        """
+        Send the ``initialized`` notification.  Caller must hold
+        ``self._cv``.
+        """
         try:
             payload = json.dumps(
                 {"jsonrpc": "2.0", "method": "initialized"},
@@ -413,9 +389,6 @@ class LspClient:
             self._send_frame_sync(payload)
         except (LspError, Exception):  # noqa
             pass
-
-
-# === Module-level helpers ===
 
 
 def _monotonic() -> float:

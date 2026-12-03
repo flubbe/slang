@@ -1,4 +1,5 @@
-"""End-to-end LSP lifecycle, diagnostics, and navigation tests."""
+"""End-to-end LSP lifecycle, diagnostics, navigation, formatting, and
+compiled-module tests."""
 
 from __future__ import annotations
 
@@ -61,9 +62,7 @@ def test_diagnostics_lifecycle_open_change_close(lsp: client.LspClient) -> None:
         "textDocument/didChange",
         {
             "textDocument": {"uri": uri, "version": 2},
-            "contentChanges": [
-                {"text": "fn main() -> i32 { return missing; }"}
-            ],
+            "contentChanges": [{"text": "fn main() -> i32 { return missing; }"}],
         },
     )
     diag2 = lsp.wait_for_diagnostics(timeout=2.0)
@@ -211,11 +210,7 @@ def test_document_formatting_returns_full_document_edit(
             "character": len(source.encode("utf-16-le")) // 2,
         },
     }
-    formatted = (
-        "fn main() -> void {\n"
-        "\tlet x: i32 = 1 + 2;\n"
-        "} // 😀\n"
-    )
+    formatted = "fn main() -> void {\n\tlet x: i32 = 1 + 2;\n} // 😀\n"
     assert edits[0]["newText"] == formatted
 
     lsp.send_notification(
