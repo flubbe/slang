@@ -1,5 +1,7 @@
-"""End-to-end LSP lifecycle, diagnostics, navigation, formatting, and
-compiled-module tests."""
+"""
+End-to-end LSP lifecycle, diagnostics, navigation, formatting, and
+compiled-module tests.
+"""
 
 from __future__ import annotations
 
