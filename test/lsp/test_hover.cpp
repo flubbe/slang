@@ -263,8 +263,90 @@ TEST(hover, doc_comment_multi_line)
 
     ASSERT_TRUE(hover.has_value());
     EXPECT_EQ(hover->kind, "type");
-    EXPECT_EQ(hover->doc, "Result type, holding a value.\nThe value may be an error.");
+    EXPECT_EQ(
+      hover->doc,
+      "\n\n"
+      "Result type, holding a value.\n"
+      "\n"
+      "The value may be an error.\n");
 }
+
+TEST(hover, doc_comment_with_at_doxygen_metadata)
+{
+    const std::string source =
+      "/**\n"
+      " * Adds two numbers.\n"
+      " *\n"
+      " * @author Someone\n"
+      " * @copyright (c) 2026\n"
+      " */\n"
+      "fn add(a: i32, b: i32) -> i32 { return a + b; }\n"
+      "fn main() -> i32 { return add(1, 2); }\n";
+
+    const auto pos = slang::lsp::offset_to_position(source, source.find("add"));
+    const auto hover = slang::lsp::find_hover_info("file:///test.sl", source, pos);
+
+    ASSERT_TRUE(hover.has_value());
+    EXPECT_EQ(hover->doc, "\n\nAdds two numbers.\n");
+}
+
+TEST(hover, doc_comment_with_at_param_and_return)
+{
+    const std::string source =
+      "/**\n"
+      " * Concatenate two strings.\n"
+      " *\n"
+      " * @param s1 The first string.\n"
+      " * @param s2 The second string.\n"
+      " * @return Returns the concatenation.\n"
+      " */\n"
+      "fn concat(s1: str, s2: str) -> str { return s1; }\n"
+      "fn main() -> void { }\n";
+
+    const auto pos = slang::lsp::offset_to_position(source, source.find("fn concat") + 3);
+    const auto hover = slang::lsp::find_hover_info("file:///test.sl", source, pos);
+
+    ASSERT_TRUE(hover.has_value());
+    EXPECT_EQ(
+      hover->doc,
+      "\n\n"
+      "Concatenate two strings.\n"
+      "\n\n"
+      "### Parameters\n\n"
+      "- `s1` — The first string.\n\n"
+      "- `s2` — The second string.\n\n"
+      "### Returns\n\n"
+      "Returns the concatenation.");
+}
+
+TEST(hover, doc_comment_with_backslash_param_and_returns)
+{
+    const std::string source =
+      "/**\n"
+      " * Compute the square root.\n"
+      " *\n"
+      " * \\param x A floating point value.\n"
+      " * \\returns Returns `sqrt(x)`.\n"
+      " */\n"
+      "fn my_sqrt(x: f32) -> f32 { return x; }\n"
+      "fn main() -> void { }\n";
+
+    const auto pos = slang::lsp::offset_to_position(source, source.find("my_sqrt"));
+    const auto hover = slang::lsp::find_hover_info("file:///test.sl", source, pos);
+
+    ASSERT_TRUE(hover.has_value());
+    EXPECT_EQ(
+      hover->doc,
+      "\n\n"
+      "Compute the square root.\n"
+      "\n\n"
+      "### Parameters\n\n"
+      "- `x` — A floating point value.\n"
+      "\\returns Returns `sqrt(x)`.\n");
+}
+
+
+
 
 TEST(hover, doc_comment_with_attribute_between)
 {
@@ -318,7 +400,7 @@ TEST(hover, module_hover_on_import)
 
     ASSERT_TRUE(hover.has_value());
     EXPECT_EQ(hover->label, "module testmod");
-    EXPECT_EQ(hover->doc, "Test module.");
+    EXPECT_EQ(hover->doc, "\n\nTest module.\n");
 
     std::filesystem::remove_all(temp_dir);
 }
