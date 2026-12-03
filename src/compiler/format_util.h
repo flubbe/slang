@@ -56,13 +56,13 @@ struct placeholder
  * Supports specifiers: d (int), f (float), s (str).
  *
  * @param fmt The format string (without surrounding quotes).
- * @param loc Source location for error reporting.
+ * @param loc Source span for error reporting.
  * @returns The list of placeholders.
  * @throws std::runtime_error on invalid format string.
  */
 std::vector<placeholder> parse_format_string(
   std::string_view fmt,
-  source_location loc);
+  source_span loc);
 
 /**
  * Validate that an argument type satisfies a format specifier.
@@ -70,7 +70,7 @@ std::vector<placeholder> parse_format_string(
  * @param arg_type The resolved argument type.
  * @param specifier The placeholder specifier (d/f/s/nullopt).
  * @param ctx The type context for type comparison.
- * @param loc Source location for error reporting.
+ * @param loc Source span for error reporting.
  * @throws format_error if the specifier is unsupported or the type does
  *     not satisfy it.
  */
@@ -78,6 +78,6 @@ void validate_arg_type(
   typing::type_id arg_type,
   const std::optional<char>& specifier,
   const typing::context& ctx,
-  source_location loc);
+  source_span loc);
 
 }    // namespace slang::format_util

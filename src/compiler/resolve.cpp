@@ -700,7 +700,7 @@ std::unordered_map<std::string, import_module_spec> context::collect_unresolved_
           {symbol_info.qualified_name,
            import_module_spec{
              .origin = symbol_info.declaring_module,
-             .location = symbol_info.loc,
+             .span = symbol_info.loc,
            }});
         if(!success
            && symbol_info.declaring_module == sema::symbol_info::current_module_id)
@@ -754,9 +754,8 @@ void context::resolve_imports(
             catch(const file_error& e)
             {
                 auto err = import_error{
-                  spec.location,
-                  e.what(),
-                  qualified_module_name};
+                  spec.span,
+                  e.what()};
                 err.with_label("unknown module");
 
                 auto candidates = loader.get_available_modules();
@@ -792,7 +791,7 @@ void context::resolve_imports(
             }
 
             return import_collector.declare(
-              {unqualified_name, spec.location},
+              {unqualified_name, spec.span},
               qualified_module_name,
               sema::symbol_type::module_,
               spec.origin,
@@ -804,12 +803,14 @@ void context::resolve_imports(
            spec});
         if(!success)
         {
-            throw internal_error{
-              entry->second.location,
+            internal_error err{
+              spec.span,
               std::format(
-                "Module '{}' was already resolved at {}.",
-                qualified_module_name,
-                slang::to_string(spec.location))};
+                "Module '{}' was already resolved.",
+                qualified_module_name)};
+            err.related_span = entry->second.span;
+            err.related_label = "previous resolution";
+            throw err;
         }
 
         module_graph[qualified_module_name] = {};
@@ -848,7 +849,7 @@ void context::resolve_imports(
               {qualified_name,
                import_module_spec{
                  .origin = module_symbol_id,
-                 .location = spec.location,
+                 .span = spec.span,
                }});
         }
     }
@@ -902,7 +903,7 @@ void context::resolve_imports(
               it.name);
 
             import_collector.declare(
-              {it.name, resolved_it->second.location},
+              {it.name, resolved_it->second.span},
               qualified_name,
               to_sema_symbol_type(it.type),
               module_id,

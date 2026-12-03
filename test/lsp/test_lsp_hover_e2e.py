@@ -144,6 +144,27 @@ def test_hover_imported_function_and_type(lsp: client.LspClient) -> None:
     assert "Wrapper around i32." in type_result["contents"]["value"]
 
 
+def test_hover_main_hello_world(lsp: client.LspClient) -> None:
+    path = _HERE.parents[1] / "examples" / "hello_world.sl"
+    uri = path.as_uri()
+    text = path.read_text(encoding="utf-8")
+    lsp.send_notification(
+        "textDocument/didOpen",
+        {"textDocument": {"uri": uri, "version": 1, "text": text}},
+    )
+    lsp.wait_for_diagnostics(timeout=2.0)
+
+    line = next(i for i, l in enumerate(text.splitlines()) if l.startswith("fn main"))
+    character = text.splitlines()[line].index("main")
+    result = _hover(lsp, uri, line, character)
+    assert result is not None
+    assert "fn main(args: str[]) -> i32" in result["contents"]["value"]
+
+    parameter_character = text.splitlines()[line].index("args")
+    parameter_result = _hover(lsp, uri, line, parameter_character)
+    assert "args: str[]" in parameter_result["contents"]["value"]
+
+
 def test_hover_unknown_position(lsp: client.LspClient) -> None:
     uri = _open_fixture(lsp, "hover_test.sl")
     result = _hover(lsp, uri, line=9, character=0)

@@ -2013,7 +2013,7 @@ public:
      * @param loc An optional token location. If provided, this is used in error reporting.
      * @throws Throws a `codegen_error` if the stack is empty.
      */
-    void pop_loop_context(std::optional<source_location> loc = std::nullopt)
+    void pop_loop_context(std::optional<source_span> loc = std::nullopt)
     {
         if(loop_context_stack.empty())
         {
@@ -2038,7 +2038,7 @@ public:
     [[nodiscard]]
     std::pair<basic_block*, basic_block*>
       top_break_continue(
-        std::optional<source_location> loc = std::nullopt)
+        std::optional<source_span> loc = std::nullopt)
     {
         if(loop_context_stack.empty())
         {

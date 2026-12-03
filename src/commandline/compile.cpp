@@ -328,21 +328,21 @@ void compile::invoke(const std::vector<std::string>& args)
     }
     catch(const source_error& e)
     {
-        std::size_t length = 1;
-        if(e.text.has_value()
-           && !e.text->empty())
-        {
-            length = e.text->size();
-        }
-
         auto& d = diag_ctx.report_error(
           module_path.string(),
-          diag::source_span{e.location, length},
+          e.span,
           e.message);
 
         if(e.label.has_value())
         {
             d.with_label(*e.label);
+        }
+
+        if(e.related_span.has_value())
+        {
+            d.with_note(
+              e.related_label.value_or("related location"),
+              e.related_span);
         }
 
         for(const auto& note: e.notes)
@@ -367,15 +367,9 @@ void compile::invoke(const std::vector<std::string>& args)
     }
     catch(const internal_error& e)
     {
-        auto span = std::optional<diag::source_span>{};
-        if(e.location.has_value())
-        {
-            span = diag::source_span{*e.location, 1};
-        }
-
         diag_ctx.report_error(
           module_path.string(),
-          span,
+          e.span,
           e.message.empty()
             ? std::string{e.what()}
             : e.message);

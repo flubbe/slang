@@ -21,7 +21,7 @@
 namespace slang::attribs
 {
 
-using slang::source_location;
+using slang::source_span;
 
 /** Attribute error. */
 struct attribute_error : public source_error
@@ -52,8 +52,8 @@ struct attribute_info
     /** Attribute kind. */
     attribute_kind kind;
 
-    /** Source location. */
-    source_location loc;
+    /** Source span. */
+    source_span loc;
 
     /** Attribute payload. */
     payload_type payload;

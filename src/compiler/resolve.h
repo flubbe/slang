@@ -49,8 +49,8 @@ struct import_module_spec
     /** Symbol id for the importing module. */
     sema::symbol_id origin;
 
-    /** Source location of the import. */
-    source_location location;
+    /** Source span of the import. */
+    source_span span;
 };
 
 /** Import resolution failure. */

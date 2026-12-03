@@ -63,9 +63,8 @@ bool token_position_matches(
         return false;
     }
 
-    const auto start = to_lsp_position(source, tok.location);
-    const auto start_offset = position_to_offset(source, start);
-    const auto end = offset_to_position(source, start_offset + tok.s.size());
+    const auto start = offset_to_position(source, tok.span.start);
+    const auto end = offset_to_position(source, tok.span.end);
 
     return start.line == pos.line
            && start.character <= pos.character
@@ -316,13 +315,13 @@ std::string clean_doc_comment(
  */
 std::optional<std::string> extract_doc_comment(
   const std::vector<slang::token>& tokens,
-  const slang::source_location& name_location)
+  const slang::source_span& name_span)
 {
     const auto name_it = std::ranges::find_if(
       tokens,
-      [&name_location](const slang::token& tok)
+      [&name_span](const slang::token& tok)
       {
-          return tok.location == name_location;
+          return tok.span == name_span;
       });
     if(name_it == tokens.end())
     {
@@ -437,7 +436,7 @@ std::string extract_module_doc_comment(
             return {};
         }
 
-        return extract_doc_comment(mod_tokens.data(), decl->location)
+        return extract_doc_comment(mod_tokens.data(), decl->span)
           .value_or("");
     }
     catch(const std::exception&)
@@ -524,13 +523,26 @@ const ast::expression* find_expression_at(
     {
         const auto* function = static_cast<const ast::function_expression*>(expr);
         const auto* prototype = function->get_prototype();
-        if(prototype
-           && token_position_matches(
-             prototype->get_name_token(),
-             source,
-             pos))
+        if(prototype)
         {
-            return expr;
+            if(token_position_matches(
+                 prototype->get_name_token(),
+                 source,
+                 pos))
+            {
+                return expr;
+            }
+
+            for(const auto& arg: prototype->get_args())
+            {
+                if(token_position_matches(
+                     std::get<0>(arg),
+                     source,
+                     pos))
+                {
+                    return expr;
+                }
+            }
         }
     }
 
@@ -950,7 +962,7 @@ std::optional<hover_item> module_function_hover(
     {
         doc = extract_doc_comment(
                 mod->tokens.data(),
-                mod_proto->get_name_token().location)
+                mod_proto->get_name_token().span)
                 .value_or("");
     }
 
@@ -1000,7 +1012,7 @@ std::optional<const_::const_info> imported_constant_source_info(
     {
         item.doc = extract_doc_comment(
                      analysis->tokens.data(),
-                     mod_const->as_named_expression()->get_name_token().location)
+                     mod_const->as_named_expression()->get_name_token().span)
                      .value_or("");
     }
 
@@ -1084,7 +1096,7 @@ std::optional<hover_item> find_type_hover(
     {
         doc = extract_doc_comment(
                 tokens.data(),
-                decl->location)
+                decl->span)
                 .value_or("");
     }
 
@@ -1195,9 +1207,38 @@ std::optional<hover_item> find_hover_info(
             std::string doc;
             if(const auto* prototype = function->get_prototype())
             {
+                // A cursor on a parameter name in the prototype shows the
+                // parameter's type instead of the function signature.
+                const auto& args = prototype->get_args();
+                const auto arg_type_ids = prototype->get_arg_type_ids();
+                for(std::size_t i = 0; i < args.size(); ++i)
+                {
+                    if(!token_position_matches(std::get<0>(args[i]), source, pos))
+                    {
+                        continue;
+                    }
+
+                    // Fall back to the type expression's text when the
+                    // resolved type ids are unavailable (e.g. incomplete
+                    // analysis).
+                    std::string type_string =
+                      i < arg_type_ids.size()
+                        ? display_type(arg_type_ids[i], type_context)
+                        : (std::get<2>(args[i])
+                             ? std::get<2>(args[i])->to_string()
+                             : std::string{});
+
+                    return hover_item{
+                      .label = std::get<0>(args[i]).s,
+                      .detail = std::move(type_string),
+                      .kind = "parameter",
+                      .definition = std::nullopt,
+                      .doc = {}};
+                }
+
                 doc = extract_doc_comment(
                         tokens.data(),
-                        prototype->get_name_token().location)
+                        prototype->get_name_token().span)
                         .value_or("");
             }
             return hover_item{
@@ -1331,7 +1372,7 @@ std::optional<hover_item> find_hover_info(
               .definition = std::nullopt,
               .doc = extract_doc_comment(
                        tokens.data(),
-                       named->get_name_token().location)
+                       named->get_name_token().span)
                        .value_or("")};
 
             if(target->get_id() == ast::node_identifier::constant_declaration_expression)
@@ -1432,7 +1473,8 @@ std::string format_hover_result(
     std::string main_line = item->label;
     if(item->kind == "let"
        || item->kind == "variable"
-       || item->kind == "field")
+       || item->kind == "field"
+       || item->kind == "parameter")
     {
         if(!item->detail.empty())
         {

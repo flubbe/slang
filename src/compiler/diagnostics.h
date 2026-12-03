@@ -20,7 +20,6 @@
 #include <vector>
 
 #include "shared/location.h"
-#include "shared/token.h"
 
 namespace slang::compiler::diagnostics
 {
@@ -37,32 +36,6 @@ enum class severity
 /** Convert severity to string ("error", "warning", "note", "help"). */
 std::string_view to_string(
   severity s);
-
-/** A span within source code, defined by a 1-based line/col location and length in characters. */
-struct source_span
-{
-    source_location location{1, 1};
-    std::size_t length{1};
-
-    source_span() = default;
-
-    source_span(
-      source_location loc,
-      std::size_t len = 1)
-    : location{loc}
-    , length{len == 0 ? 1 : len}
-    {
-    }
-
-    explicit source_span(
-      const token& tok)
-    : location{tok.location}
-    , length{tok.s.empty() ? 1 : tok.s.length()}
-    {
-    }
-
-    bool operator==(const source_span& other) const = default;
-};
 
 /** A secondary note, help message, or sub-diagnostic attached to a primary diagnostic. */
 struct sub_diagnostic
@@ -187,6 +160,10 @@ std::optional<std::string> find_closest_match(
 class context
 {
     std::unordered_map<std::string, std::string> source_files;
+
+    /** Line indices for the registered files, for offset-to-line mapping. */
+    std::unordered_map<std::string, line_index> line_indices;
+
     std::vector<diagnostic> diagnostics;
     std::size_t error_count{0};
     std::size_t warning_count{0};
@@ -207,6 +184,10 @@ public:
     std::optional<std::string_view> get_line(
       const std::string& filename,
       std::size_t line) const;
+
+    /** Get the line index of a registered file, or `nullptr`. */
+    const line_index* get_line_index(
+      const std::string& filename) const;
 
     /** Report a diagnostic. */
     diagnostic& report(

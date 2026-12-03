@@ -27,8 +27,8 @@ namespace slang
 /**
  * An error during parsing.
  *
- * Carries the source location and (when thrown from a token) the offending
- * text so the diagnostics can render a precise snippet.
+ * Carries the source span of the offending input so the diagnostics can
+ * render a precise snippet.
  */
 struct parser_error : public slang::source_error
 {
@@ -43,7 +43,7 @@ struct parser_error : public slang::source_error
     parser_error(
       const token& tok,
       const std::string& message)
-    : source_error{tok.location, message, tok.s}
+    : source_error{tok.span, message}
     {
     }
 };
@@ -62,7 +62,7 @@ struct syntax_error : public slang::source_error
     syntax_error(
       const token& tok,
       const std::string& message)
-    : source_error{tok.location, message, tok.s}
+    : source_error{tok.span, message}
     {
     }
 };
@@ -95,8 +95,8 @@ struct completion_hint
     /** Whether completion mode is enabled. */
     bool enabled{false};
 
-    /** Cursor location for incomplete member accesses. */
-    source_location cursor{1, 1};
+    /** Cursor byte offset for incomplete member accesses. */
+    std::size_t cursor{0};
 
     /**
      * Check whether a token spans the completion cursor. The cursor may
@@ -108,9 +108,7 @@ struct completion_hint
      */
     bool spans_cursor(const token& tok) const
     {
-        return tok.location.line == cursor.line
-               && cursor.col >= tok.location.col
-               && cursor.col <= tok.location.col + tok.s.size();
+        return tok.span.touches(cursor);
     }
 };
 
@@ -197,6 +195,27 @@ protected:
         }
 
         return *current_token;
+    }
+
+    /**
+     * Get the byte offset one past the last character of the last
+     * consumed token.
+     *
+     * @return Returns the end offset of the last consumed token.
+     */
+    std::size_t last_consumed_offset() const
+    {
+        // `current_token` equals `(*tokens)[token_index - 1]`, except for
+        // the EOF token, which is not consumed (see `get_next_token`).
+        const bool current_is_eof = current_token.has_value() && current_token->type == token_type::eof;
+        const std::size_t last = current_is_eof ? token_index - 1 : token_index - 2;
+
+        if(last >= tokens->size())
+        {
+            return current_token.has_value() ? current_token->span.end : 0;
+        }
+
+        return (*tokens)[last].span.end;
     }
 
     /**

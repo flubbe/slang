@@ -134,11 +134,10 @@ static lsp_range range_of_token(
   const slang::token& tok,
   std::string_view source)
 {
-    const auto start = to_lsp_position(source, tok.location);
-    const auto start_offset = position_to_offset(source, start);
+    const auto start = offset_to_position(source, tok.span.start);
     const auto end = offset_to_position(
       source,
-      start_offset + (!tok.s.empty() ? tok.s.size() : 1));
+      tok.span.end > tok.span.start ? tok.span.end : tok.span.start + 1);
 
     return lsp_range{
       .start = start,
@@ -356,7 +355,7 @@ static const slang::token* find_token_at(
 {
     for(const auto& tok: tokens)
     {
-        if(tok.location.line == 0)
+        if(tok.span.start == 0 && tok.span.end == 0)
         {
             continue;
         }
@@ -720,7 +719,7 @@ std::optional<lsp_location> find_definition(
         auto token_matches = [pos, &source](const slang::token& t) -> bool
         {
             if(t.s.empty()
-               || t.location.line == 0)
+               || (t.span.start == 0 && t.span.end == 0))
             {
                 return false;
             }
@@ -750,8 +749,9 @@ std::optional<lsp_location> find_definition(
                 if(qualified_name == target_name
                    || qualified_name.ends_with(std::format("::{}", target_name)))
                 {
-                    const auto call_line = call->get_location().line;
-                    if(call_line > 0 && call_line - 1 == pos.line)
+                    const auto call_pos =
+                      offset_to_position(source, call->get_span().start);
+                    if(call_pos.line == pos.line)
                     {
                         return expr;
                     }

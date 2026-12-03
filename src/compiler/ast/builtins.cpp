@@ -33,7 +33,7 @@ void format_macro_expression::expand_late_macros(
     if(expansion)
     {
         throw internal_error{
-          loc,
+          span,
           "Double 'format!' macro expansion."};
     }
 
@@ -47,7 +47,7 @@ void format_macro_expression::expand_late_macros(
         if(!arg_type.has_value())
         {
             throw cg::codegen_error(
-              loc,
+              span,
               std::format(
                 "No type for argument at position {}.",
                 i));
@@ -58,7 +58,7 @@ void format_macro_expression::expand_late_macros(
     auto expansion_tokens = macro::expand_format_builtin(    // NOTE Might throw macro_error.
       arg_tokens,
       arg_types,
-      loc,
+      span,
       ctx);
 
     expansion = parser::parse_expression(
@@ -72,7 +72,7 @@ std::unique_ptr<cg::rvalue> format_macro_expression::emit_rvalue(
     if(!expansion)
     {
         throw internal_error{
-          loc,
+          span,
           "Attempted to emit an unexpanded 'format!' macro."};
     }
 
@@ -115,14 +115,14 @@ std::optional<ty::type_id> format_macro_expression::type_check(
     if(exprs.empty())
     {
         throw ty::type_error{
-          loc,
+          span,
           "Macro 'format!': No format string found."};
     }
 
     if(!exprs[0]->is_literal())
     {
         throw ty::type_error{
-          exprs[0]->get_location(),
+          exprs[0]->get_span(),
           "Expected <string-literal>."};
     }
 
@@ -131,32 +131,32 @@ std::optional<ty::type_id> format_macro_expression::type_check(
     if(format_token.type != token_type::str_literal)
     {
         throw ty::type_error{
-          format_token.location,
+          format_token.span,
           "Expected <string-literal>."};
     }
 
     if(exprs[0]->type_check(ctx, env) != ctx.get_str_type())
     {
         throw internal_error{
-          format_token.location,
+          format_token.span,
           "String literal has unexpected type."};
     }
 
     if(format_token.s.length() < 2)
     {
         throw internal_error{
-          format_token.location,
+          format_token.span,
           "Macro 'format!': Malformed format string."};
     }
 
     std::string fmt = format_token.s.substr(1, format_token.s.length() - 2);
     std::vector<format_util::placeholder> placeholders = format_util::parse_format_string(
       fmt,
-      loc.advance(1));
+      {span.start + 1, span.end - 1});
     if(placeholders.size() != exprs.size() - 1)
     {
         throw ty::type_error{
-          loc,
+          span,
           std::format(
             "Macro 'format!': Argument count does not match placeholder count: {} != {}.",
             exprs.size() - 1,
@@ -173,7 +173,7 @@ std::optional<ty::type_id> format_macro_expression::type_check(
         {
             // TODO likely needs different error handling (e.g., just return?)
             throw ty::type_error{
-              e->get_location(),
+              e->get_span(),
               std::format(
                 "Macro 'format!': Argument at position '{}' has no type.",
                 i)};
@@ -183,7 +183,7 @@ std::optional<ty::type_id> format_macro_expression::type_check(
           t.value(),
           p.specifier,
           ctx,
-          e->get_location());
+          e->get_span());
     }
 
     return ctx.get_str_type();

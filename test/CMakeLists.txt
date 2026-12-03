@@ -654,11 +654,25 @@ add_test(
     COMMAND slang fmt --check ${TEST_FILES}
 )
 
-# -----------------------------------------------------------------------
+#
 #  LSP integration tests (Python)
-# -----------------------------------------------------------------------
+#
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
+
+execute_process(
+    COMMAND "${Python3_EXECUTABLE}" -c "import pytest"
+    RESULT_VARIABLE _pytest_result
+    OUTPUT_QUIET ERROR_QUIET
+)
+if(NOT _pytest_result EQUAL 0)
+    message(FATAL_ERROR
+        "pytest is not available in '${Python3_EXECUTABLE}'.\n"
+        "Configure with the repository virtual environment active "
+        "('source .venv/bin/activate'), or install the test dependencies: "
+        "'.venv/bin/python -m pip install -r requirements-test.txt'."
+    )
+endif()
 
 add_test(
     NAME lsp_hover_e2e

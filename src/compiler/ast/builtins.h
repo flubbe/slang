@@ -55,12 +55,12 @@ public:
     /**
      * Construct a format! macro expression.
      *
-     * @param loc The location.
+     * @param loc The source span.
      * @param exprs The argument expressions.
      * @param arg_tokens Raw token streams for the macro arguments.
      */
     format_macro_expression(
-      source_location loc,
+      source_span loc,
       const std::vector<std::unique_ptr<expression>>& exprs,
       std::vector<token_stream> arg_tokens = {})
     : expression{loc}

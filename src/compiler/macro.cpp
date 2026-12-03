@@ -201,7 +201,7 @@ token_stream macro::expand_macro(
   const std::vector<token_stream>& args,
   syntax_context_id call_site,
   syntax_context_table& contexts,
-  source_location call_loc,
+  source_span call_loc,
   const std::vector<token>& separators) const
 {
     // Don't expand empty macros.

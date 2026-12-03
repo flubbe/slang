@@ -1708,7 +1708,8 @@ TEST(parser, captures_macro_token_streams)
     EXPECT_EQ(body_tokens[1].type, slang::token_type::macro_identifier);
     EXPECT_EQ(body_tokens[2].s, ";");
     EXPECT_EQ(body_tokens[0].context, slang::root_syntax_context);
-    EXPECT_EQ(body_tokens[0].location.line, 4);
+    // "return" starts on line 4, column 9 (byte offset 50).
+    EXPECT_EQ(body_tokens[0].span, slang::source_span(73, 79));
     ASSERT_EQ(body_tokens[0].leading_comments.size(), 1);
     EXPECT_EQ(body_tokens[0].leading_comments.front().text, "// branch body");
     ASSERT_EQ(body_tokens[2].trailing_comments.size(), 1);

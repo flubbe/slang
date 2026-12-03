@@ -1250,14 +1250,14 @@ std::unique_ptr<rvalue> push_i32_rvalue(
     if(!value)
     {
         throw codegen_error(
-          expr.get_location(),
+          expr.get_span(),
           "Expression didn't produce a value.");
     }
 
     if(value->get_type().get_type_kind() != type_kind::i32)
     {
         throw codegen_error(
-          expr.get_location(),
+          expr.get_span(),
           std::format(
             "Wrong expression type '{}' for {}. Expected 'i32'.",
             value->get_type().to_string(),

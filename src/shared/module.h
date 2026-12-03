@@ -39,8 +39,8 @@ namespace si = slang::interpreter;
 /** Module tag. `sl2c` in little endian. */
 inline constexpr std::uint32_t module_tag = 0x63326c73;
 
-/** Module version. */
-inline constexpr std::uint32_t module_format_version = 1;
+/** Module version. Bumped when the serialization layout changes (v2: byte-offset spans). */
+inline constexpr std::uint32_t module_format_version = 2;
 
 /** A module error. */
 class module_error : public std::runtime_error
