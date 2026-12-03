@@ -345,9 +345,6 @@ TEST(hover, doc_comment_with_backslash_param_and_returns)
       "\\returns Returns `sqrt(x)`.\n");
 }
 
-
-
-
 TEST(hover, doc_comment_with_attribute_between)
 {
     const std::string source =
