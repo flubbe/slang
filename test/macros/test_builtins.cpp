@@ -20,9 +20,9 @@
 namespace slang
 {
 
-void PrintTo(const source_location& loc, std::ostream* os)
+void PrintTo(const source_span& span, std::ostream* os)
 {
-    *os << std::format("({}, {})", loc.line, loc.col);
+    *os << std::format("[{}, {})", span.start, span.end);
 }
 
 }    // namespace slang
@@ -36,7 +36,7 @@ namespace
 class parse_format_string_test : public ::testing::Test
 {
 protected:
-    static constexpr source_location test_location{1, 1};
+    static constexpr source_span test_location{0, 0};
 
     std::vector<placeholder> parse(const std::string& fmt)
     {
@@ -45,7 +45,7 @@ protected:
 
     void expect_error(
       const std::string& fmt,
-      source_location expected_location)
+      source_span expected_span)
     {
         try
         {
@@ -54,7 +54,7 @@ protected:
         }
         catch(const format_error& e)
         {
-            EXPECT_EQ(e.location, expected_location);
+            EXPECT_EQ(e.span, expected_span);
         }
     }
 };
@@ -234,39 +234,39 @@ TEST_F(parse_format_string_test, rejects_empty_explicit_specifier)
 
 TEST_F(parse_format_string_test, reports_nested_placeholder_position)
 {
-    expect_error("{:d{}}", {1, 4});
+    expect_error("{:d{}}", {3, 4});
 }
 
 TEST_F(parse_format_string_test, reports_unmatched_opening_brace_position)
 {
-    expect_error("Hello {", {1, 7});
+    expect_error("Hello {", {6, 7});
 }
 
 TEST_F(parse_format_string_test, reports_unmatched_closing_brace_position)
 {
-    expect_error("Hello }", {1, 7});
+    expect_error("Hello }", {6, 7});
 }
 
 TEST_F(parse_format_string_test, reports_unsupported_specifier_position)
 {
-    expect_error("{:x}", {1, 4});
+    expect_error("{:x}", {3, 4});
 }
 
 TEST_F(parse_format_string_test, reports_empty_specifier_position)
 {
-    expect_error("{:}", {1, 3});
+    expect_error("{:}", {2, 3});
 }
 
 TEST_F(parse_format_string_test, reports_repeated_delimiter_position)
 {
-    expect_error("{::d}", {1, 3});
+    expect_error("{::d}", {2, 3});
 }
 
 TEST_F(parse_format_string_test, reports_multiline_error_position)
 {
     expect_error(
       "Hello\nworld\n}",
-      {3, 1});
+      {12, 13});
 }
 
 }    // namespace

@@ -325,7 +325,7 @@ std::unique_ptr<ast::import_statement> parser::parse_import()
 // args ::= identifier ':' type_id | identifier ':' type_id ',' args
 std::unique_ptr<ast::prototype_ast> parser::parse_prototype()
 {
-    source_location loc = current_token->location;
+    source_span loc = current_token->span;
     get_next_token();    // skip "fn" token.
     if(current_token->type != token_type::identifier)
     {
@@ -422,12 +422,12 @@ std::unique_ptr<ast::prototype_ast> parser::parse_prototype()
 //            | prototype block_expr
 std::unique_ptr<ast::function_expression> parser::parse_definition()
 {
-    source_location loc = current_token->location;
+    source_span loc = current_token->span;
     std::unique_ptr<ast::prototype_ast> proto = parse_prototype();
     if(current_token->type == token_type::eof)
     {
         throw syntax_error(
-          current_token->location,
+          current_token->span,
           "expected function body; found EOF.")
           .with_label("expected function body")
           .with_help("expected a body surrounded by '{' and '}' or a ';' for a declaration");
@@ -452,7 +452,7 @@ std::unique_ptr<ast::function_expression> parser::parse_definition()
 //                 | 'let' identifier ':' [identifier] = expression
 std::unique_ptr<ast::variable_declaration_expression> parser::parse_variable()
 {
-    source_location loc = current_token->location;
+    source_span loc = current_token->span;
     get_next_token();    // skip 'let'.
     if(current_token->type != token_type::identifier)
     {
@@ -526,7 +526,7 @@ std::unique_ptr<ast::variable_declaration_expression> parser::parse_variable()
 // const_def ::= 'const' identifier ':' identifier '=' literal_expression
 std::unique_ptr<ast::constant_declaration_expression> parser::parse_const()
 {
-    source_location loc = current_token->location;
+    source_span loc = current_token->span;
     get_next_token();    // skip 'const'.
     if(current_token->type != token_type::identifier)
     {
@@ -591,7 +591,7 @@ std::unique_ptr<ast::type_expression> parser::parse_type(
   bool parse_array_suffix)
 {
     bool is_array_type{false};
-    auto location = current_token->location;
+    auto span = current_token->span;
 
     if(current_token->type != token_type::identifier)
     {
@@ -651,7 +651,7 @@ std::unique_ptr<ast::type_expression> parser::parse_type(
     components.pop_back();
 
     return std::make_unique<ast::type_expression>(
-      location,
+      span,
       std::move(type),
       std::move(components),
       is_array_type);
@@ -662,7 +662,7 @@ std::unique_ptr<ast::type_expression> parser::parse_type(
 //         | expression
 std::unique_ptr<ast::array_initializer_expression> parser::parse_array_initializer_expression()
 {
-    source_location loc = current_token->location;
+    source_span loc = current_token->span;
     get_next_token();    // skip '['.
 
     std::vector<std::unique_ptr<ast::expression>> exprs;
@@ -700,7 +700,7 @@ std::unique_ptr<ast::array_initializer_expression> parser::parse_array_initializ
 // variable_declaration ::= identifier ':' type
 std::unique_ptr<ast::struct_definition_expression> parser::parse_struct()
 {
-    source_location loc = current_token->location;
+    source_span loc = current_token->span;
     get_next_token();    // skip 'struct'.
     if(current_token->type != token_type::identifier)
     {
@@ -795,7 +795,7 @@ std::unique_ptr<ast::struct_definition_expression> parser::parse_struct()
     if(current_token->type == token_type::eof)
     {
         throw syntax_error(
-          current_token->location,
+          current_token->span,
           "unexpected EOF after struct definition.");
     }
 
@@ -902,7 +902,7 @@ std::pair<token, std::vector<std::pair<token, token>>> parser::get_directive()
 //             | return_statement
 std::unique_ptr<ast::block> parser::parse_block(bool skip_closing_brace)
 {
-    source_location loc = current_token->location;
+    source_span loc = current_token->span;
     if(current_token->s != "{")
     {
         throw syntax_error(
@@ -951,7 +951,7 @@ std::unique_ptr<ast::block> parser::parse_block(bool skip_closing_brace)
             // The statement is complete: the last consumed token is the
             // statement's last token (the terminating ';' or closing '}',
             // or the last token in completion mode).
-            stmt->set_end_location(last_consumed_token_end());
+            stmt->set_span({stmt->get_span().start, last_consumed_offset()});
 
             stmts.emplace_back(std::move(stmt));
         }
@@ -962,8 +962,7 @@ std::unique_ptr<ast::block> parser::parse_block(bool skip_closing_brace)
       std::move(stmts));
     if(current_token.has_value() && current_token->s == "}")
     {
-        result->set_end_location(
-          current_token->location.advance(current_token->s.size()));
+        result->set_span({result->get_span().start, current_token->span.end});
     }
 
     if(skip_closing_brace)
@@ -1195,9 +1194,9 @@ std::unique_ptr<ast::expression> parser::parse_bin_op_rhs(
 {
     while(true)
     {
-        // Use the left operand's location as the expression's location, so
+        // Use the left operand's span as the expression's span, so
         // that compound expressions start at their first token.
-        source_location loc = lhs->get_location();
+        source_span loc = lhs->get_span();
 
         int tok_prec = get_token_precedence();
         if(tok_prec < prec)
@@ -1219,7 +1218,7 @@ std::unique_ptr<ast::expression> parser::parse_bin_op_rhs(
             token member;
             member.s = std::string{incomplete_member_name};
             member.type = token_type::identifier;
-            member.location = completion.cursor;
+            member.span = {completion.cursor, completion.cursor};
 
             lhs = std::make_unique<ast::access_expression>(
               std::move(lhs),
@@ -1280,7 +1279,7 @@ std::unique_ptr<ast::expression> parser::parse_bin_op_rhs(
 std::unique_ptr<ast::expression> parser::parse_unary(bool ignore_type_cast)
 {
     std::unique_ptr<ast::expression> expr;
-    auto location = current_token->location;
+    auto span = current_token->span;
 
     if(current_token->s == "new")
     {
@@ -1291,7 +1290,7 @@ std::unique_ptr<ast::expression> parser::parse_unary(bool ignore_type_cast)
     {
         // parse 'null'.
         get_next_token();
-        expr = std::make_unique<ast::null_expression>(location);
+        expr = std::make_unique<ast::null_expression>(span);
     }
     else
     {
@@ -1324,7 +1323,7 @@ std::unique_ptr<ast::expression> parser::parse_unary(bool ignore_type_cast)
                 get_next_token();    // skip "]"
 
                 expr = std::make_unique<ast::array_subscript_expression>(
-                  location,
+                  span,
                   std::move(expr),
                   std::move(subscript_expr));
             }
@@ -1333,7 +1332,7 @@ std::unique_ptr<ast::expression> parser::parse_unary(bool ignore_type_cast)
         {
             get_next_token();
             expr = std::make_unique<ast::unary_expression>(
-              location,
+              span,
               std::move(op),
               parse_unary());
         }
@@ -1362,7 +1361,7 @@ std::unique_ptr<ast::expression> parser::parse_unary(bool ignore_type_cast)
 std::unique_ptr<ast::expression> parser::parse_new()
 {
     token new_token = *current_token;
-    auto location = current_token->location;
+    auto span = current_token->span;
     get_next_token();
 
     auto type_expr = parse_type(false);
@@ -1389,7 +1388,7 @@ std::unique_ptr<ast::expression> parser::parse_new()
     get_next_token();    // skip "]"
 
     return std::make_unique<ast::new_expression>(
-      location,
+      span,
       std::move(type_expr),
       std::move(expr));
 }
@@ -1586,10 +1585,8 @@ std::unique_ptr<ast::expression> parser::parse_identifier_expression()
                 if(!member_names[i]->is_named_expression())
                 {
                     throw parser_error(
-                      std::format(
-                        "{}: Unnamed member in initializer expression.",
-                        ::slang::to_string(
-                          member_names[i]->get_location())));
+                      member_names[i]->get_span(),
+                      "Unnamed member in initializer expression.");
                 }
 
                 const auto* named_member_expr = member_names[i]->as_named_expression();
@@ -1642,7 +1639,7 @@ std::unique_ptr<ast::expression> parser::parse_access_expression(
             // without consuming the current token.
             identifier.s = std::string{incomplete_member_name};
             identifier.type = token_type::identifier;
-            identifier.location = completion.cursor;
+            identifier.span = {completion.cursor, completion.cursor};
         }
         else
         {
@@ -1687,7 +1684,7 @@ std::unique_ptr<ast::literal_expression> parser::parse_literal_expression()
     }
 
     return std::make_unique<ast::literal_expression>(
-      tok.location,
+      tok.span,
       std::move(tok));
 }
 
@@ -1716,7 +1713,7 @@ std::unique_ptr<ast::expression> parser::parse_expression()
 std::unique_ptr<ast::expression> parser::parse_type_cast_expression(
   std::unique_ptr<ast::expression> expr)
 {
-    source_location loc = current_token->location;
+    source_span loc = current_token->span;
     get_next_token();    // skip 'as'.
 
     if(current_token->type != token_type::identifier)
@@ -1737,7 +1734,7 @@ std::unique_ptr<ast::expression> parser::parse_type_cast_expression(
 // ifexpr ::= '(' expression ')' block 'else' (ifexpr | block)
 std::unique_ptr<ast::if_statement> parser::parse_if()
 {
-    source_location loc = current_token->location;
+    source_span loc = current_token->span;
     get_next_token();    // skip 'if'.
     if(current_token->s != "(")
     {
@@ -1773,7 +1770,7 @@ std::unique_ptr<ast::if_statement> parser::parse_if()
 
 std::unique_ptr<ast::expression> parser::parse_while()
 {
-    source_location loc = current_token->location;
+    source_span loc = current_token->span;
     get_next_token();    // skip 'while'.
     if(current_token->s != "(")
     {
@@ -1794,7 +1791,7 @@ std::unique_ptr<ast::expression> parser::parse_while()
 
 std::unique_ptr<ast::expression> parser::parse_break()
 {
-    source_location loc = current_token->location;
+    source_span loc = current_token->span;
     get_next_token();    // skip 'break'.
     if(current_token->s != ";")
     {
@@ -1809,7 +1806,7 @@ std::unique_ptr<ast::expression> parser::parse_break()
 
 std::unique_ptr<ast::expression> parser::parse_continue()
 {
-    source_location loc = current_token->location;
+    source_span loc = current_token->span;
     get_next_token();    // skip 'continue'.
     if(current_token->s != ";")
     {
@@ -1824,7 +1821,7 @@ std::unique_ptr<ast::expression> parser::parse_continue()
 
 std::unique_ptr<ast::return_statement> parser::parse_return()
 {
-    source_location loc = current_token->location;
+    source_span loc = current_token->span;
     get_next_token();    // skip 'return'.
 
     std::unique_ptr<ast::expression> expr{nullptr};
@@ -1849,7 +1846,7 @@ std::unique_ptr<ast::return_statement> parser::parse_return()
 
 std::unique_ptr<ast::macro_expression> parser::parse_macro()
 {
-    source_location loc = current_token->location;
+    source_span loc = current_token->span;
     get_next_token();    // skip 'macro'.
 
     if(current_token->type != token_type::macro_name)
@@ -1900,7 +1897,7 @@ std::unique_ptr<ast::macro_expression> parser::parse_macro()
 
 std::unique_ptr<ast::macro_rule> parser::parse_macro_rule()
 {
-    auto location = current_token->location;
+    auto span = current_token->span;
     const token argument_opening_delimiter = *current_token;
     get_next_token();    // skip '('.
 
@@ -2041,7 +2038,7 @@ std::unique_ptr<ast::macro_rule> parser::parse_macro_rule()
     get_next_token();    // skip ";".
 
     return std::make_unique<ast::macro_rule>(
-      location,
+      span,
       std::move(args),
       args_end_with_list,
       std::move(argument_separators),
@@ -2094,9 +2091,9 @@ void parser::parse(
     token_index = 0;
     directive_stack.clear();
 
-    auto start_location = this->tokens->empty()
-                            ? source_location{1, 1}
-                            : this->tokens->front().location;
+    auto start_span = this->tokens->empty()
+                        ? source_span{1, 1}
+                        : this->tokens->front().span;
 
     std::vector<std::unique_ptr<ast::expression>> exprs;
     while((current_token = get_next_token()).has_value()
@@ -2112,7 +2109,7 @@ void parser::parse(
     }
 
     ast = std::make_unique<ast::translation_unit>(
-      start_location,
+      start_span,
       std::move(exprs));
 }
 

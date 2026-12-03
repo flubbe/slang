@@ -69,15 +69,8 @@ namespace ty = slang::typing;
 class expression
 {
 protected:
-    /** The expression's location. */
-    source_location loc;
-
-    /**
-     * The expression's end location (one past the last character), if known.
-     * Only set by the parser; not serialized, so deserialized expressions
-     * fall back to the start location.
-     */
-    std::optional<source_location> end_location;
+    /** The expression's source span. */
+    source_span span;
 
     /** Namespace stack for the expression. */
     std::vector<std::string> namespace_stack;
@@ -100,10 +93,10 @@ public:
     /**
      * Construct an expression.
      *
-     * @param loc The expression location.
+     * @param span The expression's source span.
      */
-    expression(source_location loc)
-    : loc{loc}
+    expression(source_span span)
+    : span{span}
     {
     }
 
@@ -562,24 +555,17 @@ public:
     [[nodiscard]]
     virtual std::string to_string() const;
 
-    /** Get the expression's location. */
+    /** Get the expression's source span. */
     [[nodiscard]]
-    const source_location& get_location() const
+    const source_span& get_span() const
     {
-        return loc;
+        return span;
     }
 
-    /** Get the expression's end location, or `std::nullopt` if unknown. */
-    [[nodiscard]]
-    const std::optional<source_location>& get_end_location() const
+    /** Set the expression's source span. */
+    void set_span(source_span s)
     {
-        return end_location;
-    }
-
-    /** Set the expression's end location (one past the last character). */
-    void set_end_location(source_location end)
-    {
-        end_location = end;
+        span = s;
     }
 
     /** Get all child nodes. */
@@ -681,11 +667,11 @@ public:
     /**
      * Construct a named expression.
      *
-     * @param loc The location.
+     * @param span The source span.
      * @param tok The name token.
      */
-    named_expression(source_location loc, token name)
-    : expression{loc}
+    named_expression(source_span span, token name)
+    : expression{span}
     , name{std::move(name)}
     {
     }
@@ -756,11 +742,11 @@ public:
     /**
      * Construct a literal expression.
      *
-     * @param loc The location.
+     * @param span The source span.
      * @param tok The token.
      */
-    literal_expression(source_location loc, token tok)
-    : expression{loc}
+    literal_expression(source_span span, token tok)
+    : expression{span}
     , tok{std::move(tok)}
     {
     }
@@ -815,7 +801,7 @@ public:
 class type_expression
 {
     /** Location. */
-    source_location loc;
+    source_span span;
 
     /** The type name. */
     token type_name;
@@ -842,13 +828,13 @@ public:
     /**
      * Construct a `type_expression`.
      *
-     * @param loc The location.
+     * @param span The source span.
      * @param type_name The (unqualified) type name.
      * @param namespace_stack Namespaces for type resolution.
      * @param is_array Whether the type is an array type.
      */
-    type_expression(source_location loc, token type_name, std::vector<token> namespace_stack, bool is_array)
-    : loc{loc}
+    type_expression(source_span span, token type_name, std::vector<token> namespace_stack, bool is_array)
+    : span{span}
     , type_name{std::move(type_name)}
     , namespace_stack{std::move(namespace_stack)}
     , array{is_array}
@@ -863,11 +849,11 @@ public:
       ty::context& ctx,
       sema::env& env);
 
-    /** Get the location. */
+    /** Get the span. */
     [[nodiscard]]
-    source_location get_location() const
+    source_span get_span() const
     {
-        return loc;
+        return span;
     }
 
     /** Returns the type name. */
@@ -952,17 +938,17 @@ public:
     /**
      * Construct a type cast expression.
      *
-     * @param loc The location
+     * @param span The source span
      * @param expr The expression.
      * @param target_type The target type.
      * @param always_cast Whether to always insert the cast.
      */
     type_cast_expression(
-      source_location loc,
+      source_span span,
       std::unique_ptr<expression> expr,
       std::unique_ptr<type_expression> target_type,
       bool always_cast = false)
-    : expression{loc}
+    : expression{span}
     , expr{std::move(expr)}
     , target_type{std::move(target_type)}
     , always_cast{always_cast}
@@ -1084,7 +1070,7 @@ public:
     namespace_access_expression(
       token name,
       std::unique_ptr<expression> expr)
-    : named_expression{name.location, std::move(name)}
+    : named_expression{name.span, std::move(name)}
     , expr{std::move(expr)}
     {
     }
@@ -1364,7 +1350,7 @@ public:
      * @param expr The expression the directive applies to.
      */
     directive_expression(token name, std::vector<std::pair<token, token>> args, std::unique_ptr<expression> expr)
-    : named_expression{name.location, std::move(name)}
+    : named_expression{name.span, std::move(name)}
     , args{std::move(args)}
     , expr{std::move(expr)}
     {
@@ -1459,7 +1445,7 @@ public:
     variable_reference_expression(
       token name,
       std::unique_ptr<expression> expansion = nullptr)
-    : named_expression{name.location, std::move(name)}
+    : named_expression{name.span, std::move(name)}
     , expansion{std::move(expansion)}
     {
     }
@@ -1582,15 +1568,15 @@ public:
     /**
      * Construct an array subscript expression.
      *
-     * @param loc The location.
+     * @param span The source span.
      * @param lhs The left-hand side of the expression.
      * @param subscript_expr The subscript expression.
      */
     array_subscript_expression(
-      source_location loc,
+      source_span span,
       std::unique_ptr<expression> lhs,
       std::unique_ptr<expression> subscript_expr)
-    : super{loc}
+    : super{span}
     , lhs{std::move(lhs)}
     , subscript_expr{std::move(subscript_expr)}
     {
@@ -1673,17 +1659,17 @@ public:
     /**
      * Construct a variable expression.
      *
-     * @param loc The location.
+     * @param span The source span.
      * @param name The variable's name.
      * @param type The variable's type.
      * @param expr An optional initializer expression.
      */
     variable_declaration_expression(
-      source_location loc,
+      source_span span,
       token name,
       std::unique_ptr<type_expression> type,
       std::unique_ptr<expression> expr)
-    : named_expression{loc, std::move(name)}
+    : named_expression{span, std::move(name)}
     , type{std::move(type)}
     , expr{std::move(expr)}
     {
@@ -1787,17 +1773,17 @@ public:
     /**
      * Construct a constant expression.
      *
-     * @param loc The location.
+     * @param span The source span.
      * @param name The constant's name.
      * @param type The constant's type.
      * @param expr The initializer expression.
      */
     constant_declaration_expression(
-      source_location loc,
+      source_span span,
       token name,
       std::unique_ptr<type_expression> type,
       std::unique_ptr<expression> expr)
-    : named_expression{loc, std::move(name)}
+    : named_expression{span, std::move(name)}
     , type{std::move(type)}
     , expr{std::move(expr)}
     {
@@ -1891,9 +1877,9 @@ public:
      * Construct an array initializer expression.
      */
     array_initializer_expression(
-      source_location loc,
+      source_span span,
       std::vector<std::unique_ptr<expression>> exprs)
-    : expression{loc}
+    : expression{span}
     , exprs{std::move(exprs)}
     {
     }
@@ -1986,15 +1972,15 @@ public:
     /**
      * Construct a struct definition.
      *
-     * @param loc The location.
+     * @param span The source span.
      * @param name The struct's name.
      * @param members The struct's members.
      */
     struct_definition_expression(
-      source_location loc,
+      source_span span,
       token name,
       std::vector<std::unique_ptr<variable_declaration_expression>> members)
-    : named_expression{loc, std::move(name)}
+    : named_expression{span, std::move(name)}
     , members{std::move(members)}
     {
     }
@@ -2095,14 +2081,14 @@ public:
     /**
      * Construct a anonymous struct initialization.
      *
-     * @param loc The location.
+     * @param span The source span.
      * @param name The struct's name.
      * @param members The struct's members.
      */
     struct_anonymous_initializer_expression(
       token name,
       std::vector<std::unique_ptr<expression>> initializers)
-    : named_expression{name.location, std::move(name)}
+    : named_expression{name.span, std::move(name)}
     , initializers{std::move(initializers)}
     {
     }
@@ -2188,7 +2174,7 @@ public:
      * @param expr The initializer expression.
      */
     named_initializer(token name, std::unique_ptr<expression> expr)
-    : named_expression{name.location, std::move(name)}
+    : named_expression{name.span, std::move(name)}
     , expr{std::move(expr)}
     {
     }
@@ -2289,7 +2275,7 @@ public:
     struct_named_initializer_expression(
       token name,
       std::vector<std::unique_ptr<named_initializer>> initializers)
-    : named_expression{name.location, std::move(name)}
+    : named_expression{name.span, std::move(name)}
     , initializers{std::move(initializers)}
     {
     }
@@ -2374,17 +2360,17 @@ public:
     /**
      * Construct an assignment expression.
      *
-     * @param loc The location.
+     * @param span The source span.
      * @param op The assignment operator.
      * @param lhs The left-hand side.
      * @param rhs The right-hand side.
      */
     assignment_expression(
-      source_location loc,
+      source_span span,
       token op,
       std::unique_ptr<expression> lhs,
       std::unique_ptr<expression> rhs)
-    : expression{loc}
+    : expression{span}
     , op{std::move(op)}
     , lhs{std::move(lhs)}
     , rhs{std::move(rhs)}
@@ -2463,17 +2449,17 @@ public:
     /**
      * Construct a binary expression.
      *
-     * @param loc The location.
+     * @param span The source span.
      * @param op The binary operator.
      * @param lhs The left-hand side.
      * @param rhs The right-hand side.
      */
     binary_expression(
-      source_location loc,
+      source_span span,
       token op,
       std::unique_ptr<expression> lhs,
       std::unique_ptr<expression> rhs)
-    : expression{loc}
+    : expression{span}
     , op{std::move(op)}
     , lhs{std::move(lhs)}
     , rhs{std::move(rhs)}
@@ -2549,15 +2535,15 @@ public:
     /**
      * Construct a unary expression.
      *
-     * @param loc The location.
+     * @param span The source span.
      * @param op The operator.
      * @param operand The operand.
      */
     unary_expression(
-      source_location loc,
+      source_span span,
       token op,
       std::unique_ptr<expression> operand)
-    : expression{loc}
+    : expression{span}
     , op{std::move(op)}
     , operand{std::move(operand)}
     {
@@ -2632,15 +2618,15 @@ public:
     /**
      * Construct a 'new' expression.
      *
-     * @param loc The location.
+     * @param span The source span.
      * @param type The type to be allocated.
      * @param array_length_expr The array length expression.
      */
     new_expression(
-      source_location loc,
+      source_span span,
       std::unique_ptr<type_expression> type_expr,
       std::unique_ptr<expression> array_length_expr)
-    : expression{loc}
+    : expression{span}
     , type_expr{std::move(type_expr)}
     , array_length_expr{std::move(array_length_expr)}
     {
@@ -2701,10 +2687,10 @@ public:
     /**
      * Construct a 'null' expression.
      *
-     * @param loc The location.
+     * @param span The source span.
      */
-    explicit null_expression(source_location loc)
-    : expression{loc}
+    explicit null_expression(source_span span)
+    : expression{span}
     {
     }
 
@@ -2764,7 +2750,7 @@ public:
      * @param op The operator.
      */
     postfix_expression(std::unique_ptr<expression> expr, token op)
-    : expression{expr->get_location()}
+    : expression{expr->get_span()}
     , expr{std::move(expr)}
     , op{std::move(op)}
     {
@@ -2808,8 +2794,8 @@ public:
  */
 class prototype_ast
 {
-    /** Token location. */
-    source_location loc;
+    /** Token span. */
+    source_span span;
 
     /** The function name. */
     token name;
@@ -2840,7 +2826,7 @@ public:
 
     /** Copy and move constructors. */
     prototype_ast(const prototype_ast& other)
-    : loc{other.loc}
+    : span{other.span}
     , name{other.name}
     , args{other.args
            | std::views::transform(
@@ -2864,13 +2850,13 @@ public:
     /**
      * Construct a function prototype.
      *
-     * @param loc The location.
+     * @param span The source span.
      * @param name The function's name.
      * @param args The function's arguments as a vector of pairs `(name, type)`.
      * @param return_type The function's return type.
      */
     prototype_ast(
-      source_location loc,
+      source_span span,
       token name,
       std::vector<
         std::tuple<
@@ -2879,7 +2865,7 @@ public:
           std::unique_ptr<type_expression>>>
         args,
       std::unique_ptr<type_expression> return_type)
-    : loc{loc}
+    : span{span}
     , name{std::move(name)}
     , args{std::move(args)}
     , return_type{std::move(return_type)}
@@ -2972,13 +2958,13 @@ public:
     /**
      * Construct a block.
      *
-     * @param loc The location.
+     * @param span The source span.
      * @param exprs The block expressions.
      */
     block(
-      source_location loc,
+      source_span span,
       std::vector<std::unique_ptr<expression>> exprs)
-    : expression{loc}
+    : expression{span}
     , exprs{std::move(exprs)}
     {
     }
@@ -3071,15 +3057,15 @@ public:
     /**
      * Construct a function.
      *
-     * @param loc The location.
+     * @param span The source span.
      * @param prototype The function's prototype.
      * @param body The function's body.
      */
     function_expression(
-      source_location loc,
+      source_span span,
       std::unique_ptr<prototype_ast> prototype,
       std::unique_ptr<block> body)
-    : expression{loc}
+    : expression{span}
     , prototype{std::move(prototype)}
     , body{std::move(body)}
     {
@@ -3216,7 +3202,7 @@ public:
       token callee,
       std::vector<std::unique_ptr<expression>> args,
       std::unique_ptr<expression> index_expr = nullptr)
-    : expression{callee.location}
+    : expression{callee.span}
     , callee{std::move(callee)}
     , args{std::move(args)}
     , index_expr{std::move(index_expr)}
@@ -3381,7 +3367,7 @@ public:
       std::vector<std::unique_ptr<expression>> exprs,
       std::unique_ptr<expression> index_expr = nullptr,
       std::unique_ptr<expression> expansion = nullptr)
-    : named_expression{name.location, std::move(name)}
+    : named_expression{name.span, std::move(name)}
     , exprs{std::move(exprs)}
     , index_expr{std::move(index_expr)}
     , expansion{std::move(expansion)}
@@ -3591,7 +3577,7 @@ public:
       std::unique_ptr<expression> expr)
     : expr{std::move(expr)}
     {
-        loc = this->expr->get_location();
+        span = this->expr->get_span();
     }
 
     [[nodiscard]]
@@ -3690,7 +3676,7 @@ public:
      * @param path The import path.
      */
     explicit import_statement(std::vector<token> path)
-    : expression{path[0].location}
+    : expression{path[0].span}
     , path{std::move(path)}
     {
     }
@@ -3734,13 +3720,13 @@ public:
     /**
      * Construct a return statement.
      *
-     * @param loc The location.
+     * @param span The source span.
      * @param expr The returned expression (if any).
      */
     return_statement(
-      source_location loc,
+      source_span span,
       std::unique_ptr<expression> expr)
-    : expression{loc}
+    : expression{span}
     , expr{std::move(expr)}
     {
     }
@@ -3843,17 +3829,17 @@ public:
     /**
      * Construct an if statement.
      *
-     * @param loc The location.
+     * @param span The source span.
      * @param condition The condition.
      * @param if_block The block to be executed if the condition was true.
      * @param else_block The block to be executed if the condition was false.
      */
     if_statement(
-      source_location loc,
+      source_span span,
       std::unique_ptr<expression> condition,
       std::unique_ptr<expression> if_block,
       std::unique_ptr<expression> else_block)
-    : expression{loc}
+    : expression{span}
     , condition{std::move(condition)}
     , if_block{std::move(if_block)}
     , else_block{std::move(else_block)}
@@ -3945,15 +3931,15 @@ public:
     /**
      * Construct an if statement.
      *
-     * @param loc The location.
+     * @param span The source span.
      * @param condition The condition.
      * @param while_block The block to be executed while the condition is true.
      */
     while_statement(
-      source_location loc,
+      source_span span,
       std::unique_ptr<expression> condition,
       std::unique_ptr<expression> while_block)
-    : expression{loc}
+    : expression{span}
     , condition{std::move(condition)}
     , while_block{std::move(while_block)}
     {
@@ -4019,10 +4005,10 @@ public:
     /**
      * Construct a break statement.
      *
-     * @param loc The location.
+     * @param span The source span.
      */
-    explicit break_statement(source_location loc)
-    : expression{loc}
+    explicit break_statement(source_span span)
+    : expression{span}
     {
     }
 
@@ -4068,10 +4054,10 @@ public:
     /**
      * Construct a continue statement.
      *
-     * @param loc The location.
+     * @param span The source span.
      */
-    explicit continue_statement(source_location loc)
-    : expression{loc}
+    explicit continue_statement(source_span span)
+    : expression{span}
     {
     }
 
@@ -4153,12 +4139,12 @@ public:
     /**
      * Construct a macro rule.
      *
-     * @param loc The branch location.
+     * @param span The branch source span.
      * @param args Macro arguments.
      * @param args_end_with_list Whether the arguments end with a list.
      */
     macro_rule(
-      source_location loc,
+      source_span span,
       std::vector<std::pair<token, token>> args,
       bool args_end_with_list,
       std::vector<token> argument_separators = {},
@@ -4167,7 +4153,7 @@ public:
       std::optional<token_stream> body_tokens = std::nullopt,
       std::optional<token> body_opening_delimiter = std::nullopt,
       std::optional<token> body_closing_delimiter = std::nullopt)
-    : expression{loc}
+    : expression{span}
     , args{std::move(args)}
     , args_end_with_list{args_end_with_list}
     , argument_separators{std::move(argument_separators)}
@@ -4327,13 +4313,13 @@ public:
     /**
      * Construct a macro expression list.
      *
-     * @param loc The expression location.
+     * @param span The expression source span.
      * @param expr_list The expression list.
      */
     macro_expression_list(
-      source_location loc,
+      source_span span,
       std::vector<std::unique_ptr<expression>> expr_list)
-    : expression{loc}
+    : expression{span}
     , expr_list{std::move(expr_list)}
     {
     }
@@ -4419,15 +4405,15 @@ public:
     /**
      * Construct a macro expression.
      *
-     * @param loc The location.
+     * @param span The source span.
      * @param name The macro's name.
      * @param branches The macro's branches.
      */
     macro_expression(
-      source_location loc,
+      source_span span,
       token name,
       std::vector<std::unique_ptr<macro_rule>> branches)
-    : named_expression{loc, std::move(name)}
+    : named_expression{span, std::move(name)}
     , branches{std::move(branches)}
     {
     }
@@ -4536,13 +4522,13 @@ public:
     /**
      * Construct a translation unit.
      *
-     * @param loc The location.
+     * @param span The source span.
      * @param decls The translation unit declarations.
      */
     translation_unit(
-      source_location loc,
+      source_span span,
       std::vector<std::unique_ptr<expression>> decls)
-    : expression{loc}
+    : expression{span}
     , decls{std::move(decls)}
     {
     }

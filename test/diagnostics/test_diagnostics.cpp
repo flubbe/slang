@@ -79,7 +79,7 @@ TEST(diagnostics, format_style)
       diag::severity::error,
       "unknown variable `foo`",
       filename,
-      diag::source_span{slang::source_location{4, 11}, 3}};
+      slang::source_span{46, 49}};
     d.with_code("E0123")
       .with_label("unknown variable")
       .with_help("did you mean `foobar`?");
@@ -114,7 +114,7 @@ TEST(diagnostics, warnings_and_notes)
 
     auto& w = ctx.report_warning(
       filename,
-      diag::source_span{slang::source_location{1, 5}, 10},
+      slang::source_span{4, 14},
       "unused variable `unused_var`",
       "W0001");
     w.with_label("unused variable")
@@ -154,7 +154,7 @@ TEST(diagnostics, multiple_errors_separated_by_blank_lines)
 
     auto& d1 = ctx.report_error(
       filename,
-      diag::source_span{slang::source_location{4, 5}, 1},
+      slang::source_span{43, 44},
       "unknown function `a`",
       "E0001");
     d1.with_label("unknown function")
@@ -162,7 +162,7 @@ TEST(diagnostics, multiple_errors_separated_by_blank_lines)
 
     auto& d2 = ctx.report_error(
       filename,
-      diag::source_span{slang::source_location{5, 5}, 3},
+      slang::source_span{52, 55},
       "unknown function `bar`",
       "E0002");
     d2.with_label("unknown function")

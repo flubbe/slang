@@ -68,11 +68,11 @@ struct member_access_context
     /** The partially typed member name, i.e. the text between `ident_start` and the cursor. */
     std::string prefix;
 
-    /** 1-based line of the cursor, for the parser's completion hint. */
-    std::size_t cursor_line{1};
+    /** Byte offset of the cursor, for the parser's completion hint. */
+    std::size_t cursor_offset{0};
 
-    /** 1-based byte column of the cursor, for the parser's completion hint. */
-    std::size_t cursor_col{1};
+    /** 1-based line of the cursor. */
+    std::size_t cursor_line{1};
 };
 
 /** Context of a namespace access at the cursor, e.g. `module::sub::`. */
@@ -116,18 +116,16 @@ member_access_context detect_member_access(
     ctx.ident_end = end;
     ctx.prefix = source.substr(start, offset - start);
 
-    // Compute the 1-based line and byte column of the cursor for the parser.
+    // Compute the 1-based line of the cursor.
+    ctx.cursor_offset = offset;
     ctx.cursor_line = 1;
-    std::size_t line_start = 0;
     for(std::size_t i = 0; i < offset; ++i)
     {
         if(source[i] == '\n')
         {
             ++ctx.cursor_line;
-            line_start = i + 1;
         }
     }
-    ctx.cursor_col = offset - line_start + 1;
 
     // Check whether there is a '.' immediately before the identifier
     // (allowing horizontal whitespace).
@@ -534,7 +532,7 @@ std::vector<completion_item> get_member_completions(
     };
 
     const slang::completion_hint completion_hint{
-      true, {ctx.cursor_line, ctx.cursor_col}};
+      true, ctx.cursor_offset};
 
     std::string candidate = source;
     if(needs_statement_terminator())
@@ -601,22 +599,13 @@ std::vector<completion_item> get_member_completions(
 
     for(const ast::expression* child: root->get_children())
     {
-        const auto child_location = child->get_location();
-        if(child_location.line <= ctx.cursor_line)
+        const auto child_span = child->get_span();
+        if(child_span.start <= ctx.cursor_offset)
         {
             continue;
         }
 
-        std::size_t next_declaration_offset = 0;
-        std::size_t line = 1;
-        while(line < child_location.line
-              && next_declaration_offset < source.size())
-        {
-            if(source[next_declaration_offset++] == '\n')
-            {
-                ++line;
-            }
-        }
+        const std::size_t next_declaration_offset = child_span.start;
 
         const std::string truncated_source = source.substr(0, next_declaration_offset);
         if(auto truncated_root = try_parse_source(truncated_source, completion_hint))

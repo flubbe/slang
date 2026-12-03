@@ -20,50 +20,215 @@ namespace slang::compiler::diagnostics
 namespace
 {
 
-/**
- * Returns the line to display for a diagnostic span.
- * If the line at `line_no` is empty and the column is 1,
- * fall back to the previous non‑empty line (if any) and shift the column.
- */
-std::optional<
-  std::pair<
-    std::string_view,
-    source_location>>
-  get_display_line(
-    const context& ctx,
-    const std::string& filename,
-    source_location loc)
+/** The display geometry of a span: 1-based start and end positions. */
+struct span_geometry
 {
-    // Try the requested line first.
-    auto line_opt = ctx.get_line(filename, loc.line);
-    if(line_opt
-       && !(line_opt->empty()))
+    std::size_t start_line;
+    std::size_t start_col;
+    std::size_t end_line;
+    std::size_t end_col;
+};
+
+/**
+ * Map a span's byte offsets to 1-based lines and columns.
+ *
+ * A span that starts on an empty line falls back to the end of the
+ * previous line, so that diagnostics for e.g. end-of-input point at
+ * the last non-empty line.
+ */
+std::optional<span_geometry> get_geometry(
+  const context& ctx,
+  const std::string& filename,
+  const source_span& span)
+{
+    const line_index* index = ctx.get_line_index(filename);
+    if(index == nullptr)
     {
-        return std::make_pair(*line_opt, loc);
+        return std::nullopt;
     }
 
-    // If empty and we are at column 1, look at the previous line.
-    if(loc.col == 1
-       && loc.line > 1)
+    const auto [start_line, start_col] = index->position(span.start);
+
+    auto line = ctx.get_line(filename, start_line);
+    if(line && line->empty() && start_col == 1 && start_line > 1)
     {
-        auto prev_opt = ctx.get_line(filename, loc.line - 1);
-        if(prev_opt)
+        auto prev = ctx.get_line(filename, start_line - 1);
+        if(prev)
         {
-            // New column = length of previous line + 1 (point after last char)
-            source_location new_loc = loc;
-            new_loc.line -= 1;
-            new_loc.col = prev_opt->size() + 1;
-            return std::make_pair(*prev_opt, new_loc);
+            const std::size_t col = prev->size() + 1;
+            return span_geometry{
+              start_line - 1,
+              col,
+              start_line - 1,
+              col + std::max<std::size_t>(span.length(), 1)};
         }
     }
 
-    // Fallback – return whatever we have (may be empty).
-    if(line_opt)
+    const auto [end_line, end_col] = index->position(span.end);
+
+    // A half-open span ending at a line break belongs to the previous line.
+    if(end_col == 1
+       && end_line > start_line)
     {
-        return std::make_pair(*line_opt, loc);
+        auto prev = ctx.get_line(filename, end_line - 1);
+        if(prev)
+        {
+            return span_geometry{
+              start_line,
+              start_col,
+              end_line - 1,
+              prev->size() + 1};
+        }
     }
 
-    return std::nullopt;
+    return span_geometry{start_line, start_col, end_line, end_col};
+}
+
+/** Width of the line-number gutter for a geometry. */
+std::size_t gutter_width(
+  const span_geometry& geometry)
+{
+    const auto digits = [](std::size_t n)
+    {
+        std::size_t d = 1;
+        while(n >= 10)
+        {
+            n /= 10;
+            ++d;
+        }
+        return d;
+    };
+
+    return std::max<std::size_t>(
+      digits(std::max(geometry.start_line, geometry.end_line)),
+      2);
+}
+
+/**
+ * Render one snippet line with carets from `from_col` to `to_col`
+ * (1-based, half-open like `source_span`).
+ */
+void render_carets(
+  std::string& out,
+  std::size_t width,
+  std::string_view source_line,
+  std::size_t from_col,
+  std::size_t to_col,
+  const std::optional<std::string>& label)
+{
+    out += std::format(
+      "{:>{}} | ",
+      "",
+      width);
+
+    // Horizontal indentation matching tabs/spaces.
+    for(std::size_t i = 0; i + 1 < from_col; ++i)
+    {
+        if(i < source_line.size()
+           && source_line[i] == '\t')
+        {
+            out += '\t';
+        }
+        else
+        {
+            out += ' ';
+        }
+    }
+
+    const std::size_t carets =
+      to_col > from_col
+        ? to_col - from_col
+        : 1;
+
+    out.append(carets, '^');
+    if(label.has_value()
+       && !label->empty())
+    {
+        out += " ";
+        out += *label;
+    }
+    out += "\n";
+}
+
+void render_snippet(
+  std::string& out,
+  const context& ctx,
+  const std::string& filename,
+  const source_span& span,
+  const std::optional<std::string>& label)
+{
+    auto geometry = get_geometry(ctx, filename, span);
+    if(!geometry.has_value())
+    {
+        return;
+    }
+
+    const auto& g = *geometry;
+    const std::size_t width = gutter_width(g);
+
+    out += std::format(
+      "{:>{}} |\n",
+      "",
+      width);
+
+    if(g.start_line == g.end_line)
+    {
+        auto source_line = ctx.get_line(filename, g.start_line);
+        if(!source_line)
+        {
+            return;
+        }
+
+        out += std::format(
+          "{:>{}} | {}\n",
+          g.start_line,
+          width,
+          *source_line);
+        render_carets(
+          out,
+          width,
+          *source_line,
+          g.start_col,
+          g.end_col,
+          label);
+    }
+    else
+    {
+        // Multi-line span: underline the tail of the first line, all
+        // intermediate lines, and the head of the last line.
+        for(std::size_t line_no = g.start_line; line_no <= g.end_line; ++line_no)
+        {
+            auto source_line = ctx.get_line(filename, line_no);
+            if(!source_line)
+            {
+                return;
+            }
+
+            out += std::format(
+              "{:>{}} | {}\n",
+              line_no,
+              width,
+              *source_line);
+
+            const std::size_t from_col =
+              line_no == g.start_line ? g.start_col : 1;
+            const std::size_t to_col =
+              line_no == g.end_line ? g.end_col : source_line->size() + 1;
+
+            render_carets(
+              out,
+              width,
+              *source_line,
+              from_col,
+              to_col,
+              line_no == g.end_line ? label : std::nullopt);
+        }
+    }
+
+    out += std::format(
+      "{:>{}} |\n",
+      "",
+      width);
 }
 
 }    // namespace
@@ -161,12 +326,24 @@ std::optional<std::string> find_closest_match(
 
 void context::register_file(std::string filename, std::string content)
 {
-    source_files[std::move(filename)] = std::move(content);
+    auto& stored = source_files[filename];
+    stored = std::move(content);
+    line_indices.insert_or_assign(
+      std::move(filename),
+      line_index{stored});
 }
 
 bool context::has_file(const std::string& filename) const
 {
     return source_files.contains(filename);
+}
+
+const line_index* context::get_line_index(const std::string& filename) const
+{
+    auto it = line_indices.find(filename);
+    return it != line_indices.end()
+             ? &it->second
+             : nullptr;
 }
 
 std::optional<std::string_view> context::get_line(
@@ -179,39 +356,23 @@ std::optional<std::string_view> context::get_line(
         return std::nullopt;
     }
 
-    std::string_view sv = it->second;
-    std::size_t cur_line = 1;
-    std::size_t start = 0;
-
-    for(std::size_t i = 0; i < sv.size(); ++i)
+    const line_index* index = get_line_index(filename);
+    if(index == nullptr
+       || line == 0
+       || line > index->line_count())
     {
-        if(sv[i] == '\n')
-        {
-            if(cur_line == line)
-            {
-                std::size_t end = i;
-                if(end > start && sv[end - 1] == '\r')
-                {
-                    --end;
-                }
-                return sv.substr(start, end - start);
-            }
-            ++cur_line;
-            start = i + 1;
-        }
+        return std::nullopt;
     }
 
-    if(cur_line == line && start <= sv.size())
+    const std::size_t start = index->line_start(line);
+    std::size_t end = index->line_end(it->second, line);
+    if(end > start
+       && it->second[end - 1] == '\r')
     {
-        std::size_t end = sv.size();
-        if(end > start && sv[end - 1] == '\r')
-        {
-            --end;
-        }
-        return sv.substr(start, end - start);
+        --end;
     }
 
-    return std::nullopt;
+    return std::string_view{it->second}.substr(start, end - start);
 }
 
 diagnostic& context::report(diagnostic diag)
@@ -272,76 +433,6 @@ void context::clear()
     warning_count = 0;
 }
 
-static void render_snippet(
-  std::string& out,
-  const context& ctx,
-  const std::string& filename,
-  const source_span& span,
-  const std::optional<std::string>& label)
-{
-    auto src_line = get_display_line(ctx, filename, span.location);
-    if(!src_line.has_value())
-    {
-        return;
-    }
-
-    const auto& [source_line, location] = *src_line;
-
-    const std::size_t length =
-      span.length == 0
-        ? 1
-        : span.length;
-
-    const std::string line_str = std::to_string(location.line);
-    const std::size_t width = std::max<std::size_t>(line_str.length(), 2);
-
-    out += std::format(
-      "{:>{}} |\n",
-      "",
-      width);
-    out += std::format(
-      "{:>{}} | {}\n",
-      line_str,
-      width,
-      source_line);
-    out += std::format(
-      "{:>{}} | ",
-      "",
-      width);
-
-    // Calculate horizontal indentation matching tabs/spaces.
-    const std::size_t indent_cols =
-      location.col > 0
-        ? location.col - 1
-        : 0;
-
-    for(std::size_t i = 0; i < indent_cols; ++i)
-    {
-        if(i < source_line.size()
-           && source_line[i] == '\t')
-        {
-            out += '\t';
-        }
-        else
-        {
-            out += ' ';
-        }
-    }
-
-    out.append(length, '^');
-    if(label.has_value()
-       && !label->empty())
-    {
-        out += " ";
-        out += *label;
-    }
-    out += "\n";
-    out += std::format(
-      "{:>{}} |\n",
-      "",
-      width);
-}
-
 std::string context::format(
   const diagnostic& diag) const
 {
@@ -366,23 +457,38 @@ std::string context::format(
 
     // Location & snippet.
     std::size_t width = 2;
-    if(diag.span.has_value())
+    std::optional<span_geometry> geometry;
+    if(diag.span.has_value() && diag.filename.has_value())
     {
-        std::string line_str = std::to_string(diag.span->location.line);
-        width = std::max<std::size_t>(line_str.length(), 2);
+        geometry = get_geometry(*this, diag.filename.value(), *diag.span);
+        if(geometry.has_value())
+        {
+            width = gutter_width(*geometry);
+        }
     }
 
     if(diag.filename.has_value())
     {
         if(diag.span.has_value())
         {
-            out += std::format(
-              "{:>{}}--> {}:{}:{}\n",
-              "",
-              width,
-              diag.filename.value(),
-              diag.span.value().location.line,
-              diag.span.value().location.col);
+            if(geometry.has_value())
+            {
+                out += std::format(
+                  "{:>{}}--> {}:{}:{}\n",
+                  "",
+                  width,
+                  diag.filename.value(),
+                  geometry->start_line,
+                  geometry->start_col);
+            }
+            else
+            {
+                out += std::format(
+                  "{:>{}}--> {}\n",
+                  "",
+                  width,
+                  diag.filename.value());
+            }
             render_snippet(
               out,
               *this,

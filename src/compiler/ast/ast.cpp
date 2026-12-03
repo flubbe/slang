@@ -39,33 +39,9 @@ namespace
 {
 
 /**
- * Build a source span covering a full expression.
- *
- * Uses the expression's end location when it is on the same line as the
- * start location; otherwise falls back to a single-character span.
- *
- * @param expr The expression.
- * @returns Returns the source span of the expression.
- */
-diag::source_span expression_span(
-  const expression& expr)
-{
-    const auto& start = expr.get_location();
-    const auto& end = expr.get_end_location();
-    if(end.has_value()
-       && end->line == start.line
-       && end->col > start.col)
-    {
-        return {start, end->col - start.col};
-    }
-
-    return {start, 1};
-}
-
-/**
  * Resolve a type string into a qualified name.
  *
- * @param loc Location for error reporting.
+ * @param span Source span for error reporting.
  * @param ctx Type context.
  * @param env Semantic environment.
  * @param declaring_module Symbol id of the declaring module of the type.
@@ -73,7 +49,7 @@ diag::source_span expression_span(
  * @returns Returns the resolved name.
  */
 std::string resolve_type_name(
-  const source_location& loc,
+  const source_span& span,
   const ty::context& ctx,
   const sema::env& env,
   sema::symbol_id declaring_module,
@@ -88,7 +64,7 @@ std::string resolve_type_name(
             if(it == env.symbol_table.end())
             {
                 throw sema::name_error{
-                  loc,
+                  span,
                   std::format(
                     "Cannot find module for type '{}' in symbol table.",
                     type_str)};
@@ -117,89 +93,89 @@ std::unique_ptr<expression> expression::clone() const
 
 void expression::serialize(archive& ar)
 {
-    ar & loc;
+    ar & span;
     ar & namespace_stack;
     ar & expr_type;
 }
 
 call_expression* expression::as_call_expression()
 {
-    throw internal_error{loc, "Expression is not a call expression."};
+    throw internal_error{span, "Expression is not a call expression."};
 }
 
 macro_expression* expression::as_macro_expression()
 {
-    throw internal_error{loc, "Expression is not a macro."};
+    throw internal_error{span, "Expression is not a macro."};
 }
 
 macro_rule* expression::as_macro_rule()
 {
-    throw internal_error{loc, "Expression is not a macro rule."};
+    throw internal_error{span, "Expression is not a macro rule."};
 }
 
 const macro_rule* expression::as_macro_rule() const
 {
-    throw internal_error{loc, "Expression is not a macro rule."};
+    throw internal_error{span, "Expression is not a macro rule."};
 }
 
 macro_expression_list* expression::as_macro_expression_list()
 {
-    throw internal_error{loc, "Expression is not a macro expression list."};
+    throw internal_error{span, "Expression is not a macro expression list."};
 }
 
 const macro_expression_list* expression::as_macro_expression_list() const
 {
-    throw internal_error{loc, "Expression is not a macro expression list."};
+    throw internal_error{span, "Expression is not a macro expression list."};
 }
 
 variable_declaration_expression* expression::as_variable_declaration()
 {
-    throw internal_error{loc, "Expression is not a variable declaration."};
+    throw internal_error{span, "Expression is not a variable declaration."};
 }
 
 constant_declaration_expression* expression::as_constant_declaration()
 {
-    throw internal_error{loc, "Expression is not a constant declaration."};
+    throw internal_error{span, "Expression is not a constant declaration."};
 }
 
 const constant_declaration_expression* expression::as_constant_declaration() const
 {
-    throw internal_error{loc, "Expression is not a constant declaration."};
+    throw internal_error{span, "Expression is not a constant declaration."};
 }
 
 variable_reference_expression* expression::as_variable_reference()
 {
-    throw internal_error{loc, "Expression is not a variable reference."};
+    throw internal_error{span, "Expression is not a variable reference."};
 }
 
 macro_invocation* expression::as_macro_invocation()
 {
-    throw internal_error{loc, "Expression is not a macro invocation."};
+    throw internal_error{span, "Expression is not a macro invocation."};
 }
 
 literal_expression* expression::as_literal()
 {
-    throw internal_error{loc, "Expression is not a literal."};
+    throw internal_error{span, "Expression is not a literal."};
 }
 
 access_expression* expression::as_access_expression()
 {
-    throw internal_error{loc, "Expression is not an access expression."};
+    throw internal_error{span, "Expression is not an access expression."};
 }
 
 const access_expression* expression::as_access_expression() const
 {
-    throw internal_error{loc, "Expression is not an access expression."};
+    throw internal_error{span, "Expression is not an access expression."};
 }
 
 named_expression* expression::as_named_expression()
 {
-    throw internal_error{loc, "Expression is not a named expression."};
+    throw internal_error{span, "Expression is not a named expression."};
 }
 
 const named_expression* expression::as_named_expression() const
 {
-    throw internal_error{loc, "Expression is not a named expression."};
+    throw internal_error{span, "Expression is not a named expression."};
 }
 
 std::unique_ptr<cg::rvalue> expression::try_emit_const_eval_result(
@@ -258,7 +234,7 @@ std::unique_ptr<cg::rvalue> expression::try_emit_const_eval_result(
 
         ctx.get_diagnostics().report_warning(
           ctx.get_filename(),
-          loc,
+          span,
           std::format(
             "Attempted constant expression computation failed."));
     }
@@ -285,7 +261,7 @@ std::unique_ptr<cg::lvalue> expression::emit_lvalue(
   [[maybe_unused]] cg::context& ctx) const
 {
     throw internal_error{
-      loc,
+      span,
       "Expression cannot be used as an l-value."};
 }
 
@@ -294,7 +270,7 @@ std::unique_ptr<cg::rvalue> expression::emit_rvalue(
   [[maybe_unused]] bool result_used) const
 {
     throw internal_error{
-      loc,
+      span,
       "Expression cannot be used as an r-value."};
 }
 
@@ -320,11 +296,10 @@ void expression::collect_attributes(sema::env& env) const
               if(!kind.has_value())
               {
                   throw attribs::attribute_error(
-                    expr.get_location(),
+                    expr.get_span(),
                     std::format(
                       "Unknown attribute '{}'.",
-                      name),
-                    name);
+                      name));
               }
 
               // TODO Formalize attribute specification and allow other argument types.
@@ -333,7 +308,7 @@ void expression::collect_attributes(sema::env& env) const
                 dir_expr->get_target()->symbol_id.value(),
                 sema::attribute_info{
                   .kind = kind.value(),
-                  .loc = expr.get_location(),
+                  .loc = expr.get_span(),
                   .payload = dir_expr->get_args()
                              | std::views::transform(
                                [](const std::pair<token, token>& p) -> std::pair<std::string, std::string>
@@ -431,7 +406,7 @@ void expression::bind_constant_declarations(
           if(!symbol_id.has_value())
           {
               throw internal_error{
-                expr.get_location(),
+                expr.get_span(),
                 "Constant has no symbol id."};
           }
 
@@ -476,7 +451,7 @@ void expression::evaluate_constant_expressions(
                   if(env.const_info_map.contains(symbol_id.value()))
                   {
                       throw internal_error{
-                        expr.get_location(),
+                        expr.get_span(),
                         "Symbol id already contained in constant map."};
                   }
 
@@ -484,7 +459,7 @@ void expression::evaluate_constant_expressions(
                   if(!const_expr)
                   {
                       throw internal_error{
-                        expr.get_location(),
+                        expr.get_span(),
                         "Constant expression has invalid handle."};
                   }
 
@@ -672,14 +647,14 @@ std::unique_ptr<cg::rvalue> literal_expression::emit_rvalue(
     if(!tok.value.has_value())
     {
         throw internal_error{
-          loc,
+          span,
           "Empty literal."};
     }
 
     if(!expr_type.has_value())
     {
         throw internal_error{
-          loc,
+          span,
           "Literal expression has no type."};
     }
 
@@ -732,7 +707,7 @@ std::unique_ptr<cg::rvalue> literal_expression::emit_rvalue(
         }
 
         throw internal_error{
-          loc,
+          span,
           std::format(
             "Unable to generate code for literal of unexpected type kind '{}' (type id {}) during code generation.",
             cg::to_string(lowered_type.get_type_kind()),
@@ -753,7 +728,7 @@ std::optional<ty::type_id> literal_expression::type_check(
 {
     if(!tok.value)
     {
-        throw internal_error{loc, "Empty literal."};
+        throw internal_error{span, "Empty literal."};
     }
 
     // default to i32 for integer literals and f64 for floating-point literals.
@@ -765,7 +740,7 @@ std::optional<ty::type_id> literal_expression::type_check(
             if(tok.suffix.value().ty != suffix_type::integer)
             {
                 throw ty::type_error{
-                  loc,
+                  span,
                   std::format(
                     "Invalid suffix '{}' for integer literal.",
                     slang::to_string(tok.suffix.value().ty))};
@@ -778,7 +753,7 @@ std::optional<ty::type_id> literal_expression::type_check(
                      std::get<std::int64_t>(tok.value.value())))
                 {
                     throw ty::type_error{
-                      loc,
+                      span,
                       std::format(
                         "Integer literal '{}' does not fit in type 'i8' with value range {} to {}.",
                         std::get<std::int64_t>(tok.value.value()),
@@ -793,7 +768,7 @@ std::optional<ty::type_id> literal_expression::type_check(
                      std::get<std::int64_t>(tok.value.value())))
                 {
                     throw ty::type_error{
-                      loc,
+                      span,
                       std::format(
                         "Integer literal '{}' does not fit in type 'i16' with value range {} to {}.",
                         std::get<std::int64_t>(tok.value.value()),
@@ -808,7 +783,7 @@ std::optional<ty::type_id> literal_expression::type_check(
                      std::get<std::int64_t>(tok.value.value())))
                 {
                     throw ty::type_error{
-                      loc,
+                      span,
                       std::format(
                         "Integer literal '{}' does not fit in type 'i32' with value range {} to {}.",
                         std::get<std::int64_t>(tok.value.value()),
@@ -823,7 +798,7 @@ std::optional<ty::type_id> literal_expression::type_check(
                 break;
             default:
                 throw ty::type_error{
-                  loc,
+                  span,
                   std::format(
                     "Invalid width '{}' in integer literal.",
                     tok.suffix.value().width)};
@@ -841,7 +816,7 @@ std::optional<ty::type_id> literal_expression::type_check(
             if(tok.suffix.value().ty != suffix_type::floating_point)
             {
                 throw ty::type_error{
-                  loc,
+                  span,
                   std::format(
                     "Invalid suffix '{}' for floating point literal.",
                     slang::to_string(tok.suffix.value().ty))};
@@ -859,7 +834,7 @@ std::optional<ty::type_id> literal_expression::type_check(
                    && std::isfinite(v))
                 {
                     throw ty::type_error{
-                      loc,
+                      span,
                       std::format(
                         "Floating point literal '{}' cannot be represented as f32 (overflow to infinity). Valid finite range: {} to {}.",
                         tok.s,
@@ -873,7 +848,7 @@ std::optional<ty::type_id> literal_expression::type_check(
                 {
                     ctx.get_diagnostics().report_warning(
                       ctx.get_filename(),
-                      loc,
+                      span,
                       std::format(
                         "Floating point literal '{}' underflows to 0.0 in f32.",
                         tok.s));
@@ -888,7 +863,7 @@ std::optional<ty::type_id> literal_expression::type_check(
 
             default:
                 throw ty::type_error{
-                  loc,
+                  span,
                   std::format(
                     "Invalid width '{}' in floating point literal.",
                     tok.suffix.value().width)};
@@ -906,7 +881,7 @@ std::optional<ty::type_id> literal_expression::type_check(
     else
     {
         throw internal_error{
-          tok.location,
+          tok.span,
           std::format(
             "Unknown literal type '{}'.",
             slang::to_string(tok.type))};
@@ -963,7 +938,7 @@ std::unique_ptr<type_expression> type_expression::clone() const
 
 void type_expression::serialize(archive& ar)
 {
-    ar & loc;
+    ar & span;
     ar & type_name;
     ar & namespace_stack;
     ar & array;
@@ -995,7 +970,7 @@ std::unique_ptr<cg::rvalue> type_cast_expression::emit_rvalue(
     const auto throw_invalid_cast = [this, &v, &lowered_type]() -> void
     {
         throw internal_error{
-          loc,
+          span,
           std::format(
             "Invalid cast from {} to {}.",
             v->get_type().to_string(),
@@ -1225,7 +1200,7 @@ std::optional<ty::type_id> type_cast_expression::type_check(
     if(!type.has_value())
     {
         throw internal_error{
-          loc,
+          span,
           "Type cast expression has no type."};
     }
 
@@ -1295,7 +1270,7 @@ std::optional<ty::type_id> type_cast_expression::type_check(
         if(cast_to == cast_from->second.end())
         {
             throw ty::type_error{
-              loc,
+              span,
               std::format(
                 "Invalid cast to non-primitive type '{}'.",
                 target_type->get_name())};
@@ -1312,8 +1287,8 @@ std::optional<ty::type_id> type_cast_expression::type_check(
         }
         catch(ty::type_error& e)
         {
-            // Attach location info and re-throw.
-            e.location = target_type->get_location();
+            // Attach span info and re-throw.
+            e.span = target_type->get_span();
             throw;
         }
     }();
@@ -1393,7 +1368,7 @@ std::optional<ty::type_id> namespace_access_expression::type_check(
     if(!expr_type.has_value())
     {
         throw internal_error{
-          loc,
+          span,
           "Type check: Expression has no type in namespace access."};
     }
     ctx.set_expression_type_or_throw(*this, expr_type);
@@ -1409,7 +1384,7 @@ std::string namespace_access_expression::to_string() const
 }
 
 access_expression::access_expression(std::unique_ptr<ast::expression> lhs, std::unique_ptr<ast::expression> rhs)
-: expression{lhs->get_location()}
+: expression{lhs->get_span()}
 , lhs{std::move(lhs)}
 , rhs{std::move(rhs)}
 {
@@ -1435,19 +1410,19 @@ std::unique_ptr<cg::lvalue> access_expression::emit_lvalue(
     if(!expr_type.has_value())
     {
         throw internal_error{
-          loc,
+          span,
           "Access expression has no type."};
     }
     if(!rhs)
     {
         throw internal_error{
-          loc,
+          span,
           "Access expression has no r.h.s."};
     }
     if(!struct_type.has_value())
     {
         throw internal_error{
-          loc,
+          span,
           "Access expression has no struct type."};
     }
 
@@ -1465,7 +1440,7 @@ std::unique_ptr<cg::lvalue> access_expression::emit_lvalue(
         if(!rhs->is_named_expression())
         {
             throw internal_error{
-              loc,
+              span,
               "Could not find name for element access in array access expression."};
         }
         auto* identifier_expr = rhs->as_named_expression();
@@ -1474,13 +1449,13 @@ std::unique_ptr<cg::lvalue> access_expression::emit_lvalue(
         if(identifier_expr->get_name() == "length")
         {
             throw internal_error{
-              rhs->get_location(),
+              rhs->get_span(),
               "Array length is read only."};
         }
 
         // TODO This should be caught be semantic analysis.
         throw internal_error{
-          rhs->get_location(),
+          rhs->get_span(),
           std::format(
             "Unknown array property '{}'.",
             identifier_expr->get_name())};
@@ -1511,13 +1486,13 @@ std::unique_ptr<cg::rvalue> access_expression::emit_rvalue(
     if(!expr_type.has_value())
     {
         throw internal_error{
-          loc,
+          span,
           "Access expression has no type."};
     }
     if(!rhs)
     {
         throw internal_error{
-          loc,
+          span,
           "Access expression has no r.h.s."};
     }
 
@@ -1532,7 +1507,7 @@ std::unique_ptr<cg::rvalue> access_expression::emit_rvalue(
         if(!rhs->is_named_expression())
         {
             throw internal_error{
-              loc,
+              span,
               "Could not find name for element access in array access expression."};
         }
         auto* identifier_expr = rhs->as_named_expression();
@@ -1545,7 +1520,7 @@ std::unique_ptr<cg::rvalue> access_expression::emit_rvalue(
         }
 
         throw internal_error{
-          identifier_expr->get_location(),
+          identifier_expr->get_span(),
           std::format(
             "Unknown array property '{}'.",
             identifier_expr->get_name())};
@@ -1558,7 +1533,7 @@ std::unique_ptr<cg::rvalue> access_expression::emit_rvalue(
     if(!struct_type.has_value())
     {
         throw internal_error{
-          loc,
+          span,
           "Access expression has no struct type."};
     }
 
@@ -1566,7 +1541,7 @@ std::unique_ptr<cg::rvalue> access_expression::emit_rvalue(
     if(!rhs->is_named_expression())
     {
         throw internal_error{
-          rhs->get_location(),
+          rhs->get_span(),
           "Expected a named expression for struct member access."};
     }
     auto type = cg::type{struct_type.value(), cg::type_kind::ref};
@@ -1594,7 +1569,7 @@ std::optional<ty::type_id> access_expression::type_check(
     if(!type.has_value())
     {
         throw internal_error{
-          loc,
+          span,
           "L.h.s. has no value in element access expression."};
     }
 
@@ -1603,7 +1578,7 @@ std::optional<ty::type_id> access_expression::type_check(
        && !ctx.is_struct(type.value()))
     {
         throw ty::type_error{
-          loc,
+          span,
           std::format(
             "Base type '{}' is not a struct or array.",
             ctx.to_string(type.value()))};
@@ -1615,7 +1590,7 @@ std::optional<ty::type_id> access_expression::type_check(
         if(si == nullptr)
         {
             throw internal_error{
-              loc,
+              span,
               std::format(
                 "Struct '{}' has no associated info.",
                 ctx.to_string(type.value()))};
@@ -1628,7 +1603,7 @@ std::optional<ty::type_id> access_expression::type_check(
     if(rhs->get_id() != node_identifier::variable_reference_expression)
     {
         throw ty::type_error{
-          loc,
+          span,
           std::format(
             "Expected <identifier> as accessor (got node id {}).",
             std::to_underlying(rhs->get_id()))};
@@ -1641,12 +1616,11 @@ std::optional<ty::type_id> access_expression::type_check(
     if(!fi.has_value())
     {
         auto err = ty::type_error{
-          loc,
+          span,
           std::format(
             "No field '{}' found in struct '{}'.",
             identifier_node->get_name(),
-            ctx.to_string(type.value())),
-          identifier_node->get_name()};
+            ctx.to_string(type.value()))};
         err.with_label("unknown field");
 
         std::vector<std::string> candidate_fields;
@@ -1679,7 +1653,7 @@ std::optional<ty::type_id> access_expression::type_check(
     if(!ft.has_value())
     {
         throw ty::type_error{
-          loc,
+          span,
           std::format(
             "No field type found for field '{}' in struct '{}'.",
             identifier_node->get_name(),
@@ -1701,7 +1675,7 @@ ty::type_id access_expression::get_struct_type() const
     if(!struct_type.has_value())
     {
         throw internal_error{
-          loc,
+          span,
           "No struct type set for element access."};
     }
 
@@ -1960,7 +1934,7 @@ expression* directive_expression::get_target()
     if(it == nullptr)
     {
         throw internal_error{
-          get_location(),
+          get_span(),
           "Directive without target"};
     }
 
@@ -1980,7 +1954,7 @@ const expression* directive_expression::get_target() const
     if(it == nullptr)
     {
         throw internal_error{
-          get_location(),
+          get_span(),
           "Directive without target"};
     }
 
@@ -2008,7 +1982,7 @@ std::unique_ptr<cg::lvalue> variable_reference_expression::emit_lvalue(
     if(!symbol_id.has_value())
     {
         throw internal_error{
-          loc,
+          span,
           std::format(
             "Reference '{}' has no symbol id.",
             name.s)};
@@ -2017,7 +1991,7 @@ std::unique_ptr<cg::lvalue> variable_reference_expression::emit_lvalue(
     if(!expr_type.has_value())
     {
         throw internal_error{
-          loc,
+          span,
           std::format(
             "Reference '{}' has no type.",
             name.s)};
@@ -2034,7 +2008,7 @@ std::unique_ptr<cg::lvalue> variable_reference_expression::emit_lvalue(
     if(it == sema_env.symbol_table.cend())
     {
         throw internal_error{
-          loc,
+          span,
           std::format(
             "{}: Reference not found in symbol table (symbol id: {}).",
             get_name(),
@@ -2048,7 +2022,7 @@ std::unique_ptr<cg::lvalue> variable_reference_expression::emit_lvalue(
     case sema::symbol_type::constant:
     {
         throw internal_error{
-          loc,
+          span,
           std::format(
             "Cannot assign to constant '{}'.",
             info.name)};
@@ -2071,7 +2045,7 @@ std::unique_ptr<cg::lvalue> variable_reference_expression::emit_lvalue(
     }
 
     throw internal_error{
-      loc,
+      span,
       std::format(
         "Identifier '{}' is not a value.",
         info.name)};
@@ -2084,7 +2058,7 @@ std::unique_ptr<cg::rvalue> variable_reference_expression::emit_rvalue(
     if(!symbol_id.has_value())
     {
         throw internal_error{
-          loc,
+          span,
           std::format(
             "Reference '{}' has no symbol id.",
             name.s)};
@@ -2093,7 +2067,7 @@ std::unique_ptr<cg::rvalue> variable_reference_expression::emit_rvalue(
     if(!expr_type.has_value())
     {
         throw internal_error{
-          loc,
+          span,
           std::format(
             "Reference '{}' has no type.",
             name.s)};
@@ -2110,7 +2084,7 @@ std::unique_ptr<cg::rvalue> variable_reference_expression::emit_rvalue(
     if(it == sema_env.symbol_table.cend())
     {
         throw internal_error{
-          loc,
+          span,
           std::format(
             "{}: Reference not found in symbol table (symbol id: {}).",
             get_name(),
@@ -2127,7 +2101,7 @@ std::unique_ptr<cg::rvalue> variable_reference_expression::emit_rvalue(
         if(!const_info.has_value())
         {
             throw internal_error{
-              loc,
+              span,
               std::format(
                 "Could not find constant info for '{}'.",
                 info.name)};
@@ -2187,7 +2161,7 @@ std::unique_ptr<cg::rvalue> variable_reference_expression::emit_rvalue(
 
         // unsupported type.
         throw internal_error{
-          loc,
+          span,
           std::format(
             "Unsupported constant type '{}'.",
             const_::to_string(const_info->type))};
@@ -2211,7 +2185,7 @@ std::unique_ptr<cg::rvalue> variable_reference_expression::emit_rvalue(
     }
 
     throw internal_error{
-      loc,
+      span,
       std::format(
         "Identifier '{}' is not a value.",
         info.name)};
@@ -2239,7 +2213,7 @@ std::optional<ty::type_id> variable_reference_expression::type_check(
             if(!t.has_value())
             {
                 throw internal_error{
-                  expansion->get_location(),
+                  expansion->get_span(),
                   "Expression has no type."};
             }
 
@@ -2249,7 +2223,7 @@ std::optional<ty::type_id> variable_reference_expression::type_check(
         if(!symbol_id.has_value())
         {
             throw internal_error{
-              loc,
+              span,
               std::format(
                 "Identifier '{}' has no symbol id.",
                 get_qualified_name())};
@@ -2258,7 +2232,7 @@ std::optional<ty::type_id> variable_reference_expression::type_check(
         if(!env.type_map.contains(symbol_id.value()))
         {
             throw internal_error{
-              loc,
+              span,
               std::format(
                 "Identifier '{}' not in type map.",
                 get_qualified_name())};
@@ -2353,14 +2327,14 @@ std::optional<ty::type_id> array_subscript_expression::type_check(
     if(!lhs_type.has_value())
     {
         throw internal_error{
-          lhs->get_location(),
+          lhs->get_span(),
           "Expression has no type."};
     }
 
     if(!ctx.is_array(lhs_type.value()))
     {
         throw ty::type_error{
-          loc,
+          span,
           std::format(
             "Cannot use subscript on non-array type '{}'.",
             ctx.to_string(lhs_type.value()))};
@@ -2370,7 +2344,7 @@ std::optional<ty::type_id> array_subscript_expression::type_check(
     if(!subscript_type.has_value())
     {
         throw ty::type_error{
-          subscript_expr->get_location(),
+          subscript_expr->get_span(),
           "Subscript expression has no type."};
     }
     if(!ctx.are_types_compatible(
@@ -2378,7 +2352,7 @@ std::optional<ty::type_id> array_subscript_expression::type_check(
          subscript_type.value()))
     {
         throw ty::type_error{
-          subscript_expr->get_location(),
+          subscript_expr->get_span(),
           std::format(
             "Expected <integer> for array element access, got '{}'.",
             ctx.to_string(subscript_type.value()))};
@@ -2410,9 +2384,8 @@ void type_expression::type_check(
     if(!id.has_value())
     {
         throw ctx.make_type_not_found_error(
-          get_location(),
-          get_qualified_name(),
-          type_name.s);
+          get_span(),
+          get_qualified_name());
     }
 
     type_id = id.value();
@@ -2423,7 +2396,7 @@ void type_expression::type_check(
         if(!array_type_id.value())
         {
             throw internal_error{
-              get_location(),
+              get_span(),
               std::format(
                 "Could not create array type from '{}'.",
                 get_qualified_name())};
@@ -2522,7 +2495,7 @@ void variable_declaration_expression::generate_code(
     if(!symbol_id.has_value())
     {
         throw internal_error{
-          name.location,
+          name.span,
           std::format(
             "Variable '{}' has no symbol id.",
             name.s)};
@@ -2565,7 +2538,7 @@ std::optional<ty::type_id> variable_declaration_expression::type_check(
     if(!symbol_id.has_value())
     {
         throw internal_error{
-          name.location,
+          name.span,
           std::format(
             "Variable '{}' has no symbol id.",
             name.s)};
@@ -2577,9 +2550,8 @@ std::optional<ty::type_id> variable_declaration_expression::type_check(
     if(!annotated_type_id.has_value())
     {
         throw ctx.make_type_not_found_error(
-          type->get_location(),
-          type->get_qualified_name(),
-          type->get_name());
+          type->get_span(),
+          type->get_qualified_name());
     }
 
     if(type->is_array())
@@ -2594,7 +2566,7 @@ std::optional<ty::type_id> variable_declaration_expression::type_check(
         if(!rhs.has_value())
         {
             throw internal_error{
-              loc,
+              span,
               "Expression has no type."};
         }
 
@@ -2603,7 +2575,7 @@ std::optional<ty::type_id> variable_declaration_expression::type_check(
         if(!ctx.are_types_compatible(annotated_type_id.value(), rhs.value()))
         {
             throw ty::type_error{
-              name.location,
+              name.span,
               std::format(
                 "R.h.s. has type '{}', which does not match the variable's type '{}'.",
                 ctx.to_string(rhs.value()),
@@ -2658,11 +2630,11 @@ void variable_declaration_expression::insert_implicit_casts(
        || expr_type.value() == ctx.get_i16_type())
     {
         expr = std::make_unique<type_cast_expression>(
-          expr->get_location(),
+          expr->get_span(),
           std::move(expr),
           std::make_unique<type_expression>(
-            expr->get_location(),
-            token{ctx.to_string(expr_type.value()), expr->get_location()},
+            expr->get_span(),
+            token{ctx.to_string(expr_type.value()), expr->get_span()},
             std::vector<token>{},
             ctx.is_array(expr_type.value())),
           true /* always cast */);
@@ -2698,7 +2670,7 @@ void constant_declaration_expression::generate_code(
     {
         // TODO This should likey be caught in in earlier pass.
         throw cg::codegen_error{
-          expr->get_location(),
+          expr->get_span(),
           "Expression in constant declaration is not compile-time computable."};
     }
 }
@@ -2731,7 +2703,7 @@ std::optional<ty::type_id> constant_declaration_expression::type_check(
     if(!symbol_id.has_value())
     {
         throw internal_error{
-          loc,
+          span,
           std::format(
             "Constant '{}' has no symbol id.",
             name.s)};
@@ -2752,8 +2724,8 @@ std::optional<ty::type_id> constant_declaration_expression::type_check(
         }
         catch(ty::type_error& e)
         {
-            // Attach location info and re-throw.
-            e.location = type->get_location();
+            // Attach span info and re-throw.
+            e.span = type->get_span();
             throw;
         }
     }();
@@ -2768,7 +2740,7 @@ std::optional<ty::type_id> constant_declaration_expression::type_check(
     if(!rhs.has_value())
     {
         throw internal_error{
-          name.location,
+          name.span,
           "Expression has no type."};
     }
 
@@ -2776,7 +2748,7 @@ std::optional<ty::type_id> constant_declaration_expression::type_check(
     if(!ctx.are_types_compatible(annotated_type_id.value(), rhs.value()))
     {
         throw ty::type_error{
-          name.location,
+          name.span,
           std::format(
             "R.h.s. has type '{}', which does not match the constant's type '{}'.",
             ctx.to_string(rhs.value()),
@@ -2820,7 +2792,7 @@ std::unique_ptr<cg::rvalue> array_initializer_expression::emit_rvalue(
     if(exprs.size() >= std::numeric_limits<std::int32_t>::max())
     {
         throw internal_error{
-          exprs.front()->get_location(),
+          exprs.front()->get_span(),
           std::format(
             "Cannot generate code for array initializer list: list size exceeds numeric limits ({} >= {}).",
             exprs.size(),
@@ -2879,7 +2851,7 @@ std::optional<ty::type_id> array_initializer_expression::type_check(
         if(!type.has_value())
         {
             throw internal_error{
-              loc,
+              span,
               "Initializer expression has no type."};
         }
 
@@ -2888,7 +2860,7 @@ std::optional<ty::type_id> array_initializer_expression::type_check(
             if(element_type != type)
             {
                 throw ty::type_error{
-                  loc,
+                  span,
                   std::format(
                     "Initializer types do not match. Found '{}' and '{}'.",
                     ctx.to_string(element_type.value()),
@@ -2907,7 +2879,7 @@ std::optional<ty::type_id> array_initializer_expression::type_check(
     if(!element_type.has_value())
     {
         throw internal_error{
-          loc,
+          span,
           "Initializer expression has no type."};
     }
 
@@ -2961,7 +2933,7 @@ void struct_definition_expression::collect_names(co::context& ctx)
       false,
       this);
 
-    ctx.push_scope(std::format("{}@struct", canonical_name), name.location);
+    ctx.push_scope(std::format("{}@struct", canonical_name), name.span);
     for(auto& m: members)
     {
         m->collect_names(ctx);
@@ -2974,7 +2946,7 @@ void struct_definition_expression::declare_type(ty::context& ctx, sema::env& env
     if(!symbol_id.has_value())
     {
         throw internal_error{
-          loc,
+          span,
           std::format(
             "Struct definition for '{}' has no symbol id.",
             name.s)};
@@ -2985,7 +2957,7 @@ void struct_definition_expression::declare_type(ty::context& ctx, sema::env& env
     if(si == nullptr)
     {
         throw internal_error{
-          loc,
+          span,
           std::format(
             "Failed to declare struct '{}'.",
             get_name())};
@@ -3015,9 +2987,8 @@ void struct_definition_expression::define_type(ty::context& ctx) const
         if(!field_type.has_value())
         {
             throw ctx.make_type_not_found_error(
-              m->get_type()->get_location(),
-              m->get_type()->get_qualified_name(),
-              m->get_type()->get_name());
+              m->get_type()->get_span(),
+              m->get_type()->get_qualified_name());
         }
 
         if(m->is_array())
@@ -3082,14 +3053,14 @@ std::unique_ptr<cg::rvalue> struct_anonymous_initializer_expression::emit_rvalue
     if(!expr_type.has_value())
     {
         throw internal_error{
-          loc,
+          span,
           "Anonymous struct initializer has no type."};
     }
 
     if(initializers.size() != fields.size())
     {
         throw internal_error{
-          loc,
+          span,
           std::format(
             "Inconsistent struct initialization: {} initializers, {} fields.",
             initializers.size(),
@@ -3113,7 +3084,7 @@ std::unique_ptr<cg::rvalue> struct_anonymous_initializer_expression::emit_rvalue
         {
             // NOTE Field name unresolved, because that would need the typing context.
             throw internal_error{
-              loc,
+              span,
               std::format(
                 "Code generation for '{}.{}' initialization returned no type.",
                 name.s,
@@ -3126,7 +3097,7 @@ std::unique_ptr<cg::rvalue> struct_anonymous_initializer_expression::emit_rvalue
         {
             // NOTE Field name unresolved, because that would need the typing context.
             throw internal_error{
-              loc,
+              span,
               std::format(
                 "Code generation for '{}.{}' initialization returned '{}' (expected '{}').",
                 name.s,
@@ -3169,16 +3140,15 @@ std::optional<ty::type_id> struct_anonymous_initializer_expression::type_check(
     if(!struct_type_id.has_value())
     {
         throw ctx.make_type_not_found_error(
-          get_location(),
-          get_qualified_name(),
-          name.s);
+          get_span(),
+          get_qualified_name());
     }
 
     const ty::struct_info* si = ctx.get_struct_info(struct_type_id.value());
     if(si == nullptr)
     {
         throw internal_error{
-          get_location(),
+          get_span(),
           std::format(
             "Type '{}' not found.",
             get_qualified_name())};
@@ -3187,7 +3157,7 @@ std::optional<ty::type_id> struct_anonymous_initializer_expression::type_check(
     if(initializers.size() != si->fields.size())
     {
         throw ty::type_error{
-          name.location,
+          name.span,
           std::format(
             "Struct '{}' has {} member(s), but {} are initialized.",
             name.s,
@@ -3204,7 +3174,7 @@ std::optional<ty::type_id> struct_anonymous_initializer_expression::type_check(
         if(!initializer_type.has_value())
         {
             throw internal_error{
-              initializer->get_location(),
+              initializer->get_span(),
               "Initializer has no type."};
         }
 
@@ -3212,7 +3182,7 @@ std::optional<ty::type_id> struct_anonymous_initializer_expression::type_check(
         if(!ctx.are_types_compatible(field.type, initializer_type.value()))
         {
             throw ty::type_error{
-              name.location,
+              name.span,
               std::format(
                 "Struct member '{}.{}' has type '{}', but initializer has type '{}'.",
                 name.s,
@@ -3314,14 +3284,14 @@ std::unique_ptr<cg::rvalue> struct_named_initializer_expression::emit_rvalue(
     if(!expr_type.has_value())
     {
         throw internal_error{
-          loc,
+          span,
           "Named struct initializer has no type."};
     }
 
     if(initializers.size() != fields.size())
     {
         throw internal_error{
-          loc,
+          span,
           std::format(
             "Inconsistent struct initialization: {} initializers, {} fields.",
             initializers.size(),
@@ -3348,7 +3318,7 @@ std::unique_ptr<cg::rvalue> struct_named_initializer_expression::emit_rvalue(
         {
             // NOTE Field name unresolved, because that would need the typing context.
             throw internal_error{
-              loc,
+              span,
               std::format(
                 "Code generation for '{}.{}' initialization returned no type.",
                 name.s,
@@ -3362,7 +3332,7 @@ std::unique_ptr<cg::rvalue> struct_named_initializer_expression::emit_rvalue(
         {
             // NOTE Field name unresolved, because that would need the typing context.
             throw internal_error{
-              loc,
+              span,
               std::format(
                 "Code generation for '{}.{}' initialization returned '{}' (expected '{}').",
                 name.s,
@@ -3404,16 +3374,15 @@ std::optional<ty::type_id> struct_named_initializer_expression::type_check(
     if(!struct_type_id.has_value())
     {
         throw ctx.make_type_not_found_error(
-          get_location(),
-          get_qualified_name(),
-          name.s);
+          get_span(),
+          get_qualified_name());
     }
 
     const ty::struct_info* si = ctx.get_struct_info(struct_type_id.value());
     if(si == nullptr)
     {
         throw internal_error{
-          get_location(),
+          get_span(),
           std::format(
             "Type '{}' not found.",
             get_qualified_name())};
@@ -3424,7 +3393,7 @@ std::optional<ty::type_id> struct_named_initializer_expression::type_check(
     if(info.fields.size() != initializers.size())
     {
         throw ty::type_error{
-          name.location,
+          name.span,
           std::format(
             "Struct '{}' has {} member(s), but {} are initialized.",
             name.s,
@@ -3444,7 +3413,7 @@ std::optional<ty::type_id> struct_named_initializer_expression::type_check(
            != initialized_member_names.end())
         {
             throw ty::type_error{
-              name.location,
+              name.span,
               std::format(
                 "Multiple initializations of struct member '{}::{}'.",
                 name.s,
@@ -3456,7 +3425,7 @@ std::optional<ty::type_id> struct_named_initializer_expression::type_check(
         if(field_it == info.fields_by_name.end())
         {
             throw ty::type_error{
-              name.location,
+              name.span,
               std::format(
                 "Struct '{}' has no member '{}'.",
                 name.s,
@@ -3465,7 +3434,7 @@ std::optional<ty::type_id> struct_named_initializer_expression::type_check(
         if(field_it->second >= info.fields.size())
         {
             throw internal_error{
-              name.location,
+              name.span,
               std::format(
                 "Field index for '{}.{}' out of range.",
                 name.s,
@@ -3476,7 +3445,7 @@ std::optional<ty::type_id> struct_named_initializer_expression::type_check(
         if(!initializer_type.has_value())
         {
             throw internal_error{
-              initializer->get_location(),
+              initializer->get_span(),
               "Initializer has no type."};
         }
 
@@ -3485,7 +3454,7 @@ std::optional<ty::type_id> struct_named_initializer_expression::type_check(
              initializer_type.value()))
         {
             throw ty::type_error{
-              name.location,
+              name.span,
               std::format(
                 "Struct member '{}.{}' has type '{}', but initializer has type '{}'.",
                 name.s,
@@ -3617,7 +3586,7 @@ std::unique_ptr<cg::rvalue> assignment_expression::emit_rvalue(
         if(it == binary_op_map.end())
         {
             throw internal_error{
-              loc,
+              span,
               std::format(
                 "Code generation for binary operator '{}' not implemented.",
                 op.s)};
@@ -3718,14 +3687,14 @@ void assignment_expression::insert_implicit_casts(
     if(rhs_type.value() == ctx.get_i8_type()
        || rhs_type.value() == ctx.get_i16_type())
     {
-        auto loc = rhs->get_location();    // save location before moving r.h.s.
+        auto span = rhs->get_span();    // save span before moving r.h.s.
 
         rhs = std::make_unique<type_cast_expression>(
-          loc,
+          span,
           std::move(rhs),
           std::make_unique<type_expression>(
-            loc,
-            token{ctx.to_string(rhs_type.value()), loc},
+            span,
+            token{ctx.to_string(rhs_type.value()), span},
             std::vector<token>{},
             ctx.is_array(rhs_type.value())),
           true /* always cast */);
@@ -3768,13 +3737,13 @@ std::optional<ty::type_id> assignment_expression::type_check(
     if(!lhs_type.has_value())
     {
         throw internal_error{
-          loc,
+          span,
           "L.h.s. in binary expression does not have a type."};
     }
     if(!rhs_type.has_value())
     {
         throw internal_error{
-          loc,
+          span,
           "R.h.s. in binary expression does not have a type."};
     }
 
@@ -3788,7 +3757,7 @@ std::optional<ty::type_id> assignment_expression::type_check(
             || (lhs_type != ctx.get_i32_type() && lhs_type != ctx.get_i64_type())))
         {
             throw ty::type_error{
-              loc,
+              span,
               std::format(
                 "Got binary expression of type '{}' {} '{}', expected 'i32' {} 'i32' or 'i64' {} 'i64'.",
                 ctx.to_string(lhs_type.value()),
@@ -3810,7 +3779,7 @@ std::optional<ty::type_id> assignment_expression::type_check(
            || rhs_type != ctx.get_i32_type())
         {
             throw ty::type_error{
-              loc,
+              span,
               std::format(
                 "Got shift expression of type '{}' {} '{}', expected 'i32' {} 'i32' or 'i64' {} 'i32'.",
                 ctx.to_string(lhs_type.value()),
@@ -3827,14 +3796,14 @@ std::optional<ty::type_id> assignment_expression::type_check(
             if(!v.has_value())
             {
                 throw internal_error{
-                  loc,
+                  span,
                   "R.h.s. does not have a value, but is typed as 'i32' literal."};
             }
 
             if(std::get<std::int64_t>(v.value()) < 0)
             {
                 throw ty::type_error{
-                  loc,
+                  span,
                   std::format(
                     "Negative shift counts are not allowed.")};
             }
@@ -3852,7 +3821,7 @@ std::optional<ty::type_id> assignment_expression::type_check(
             || (lhs_type != ctx.get_i32_type() && lhs_type != ctx.get_i64_type())))
         {
             throw ty::type_error{
-              loc,
+              span,
               std::format(
                 "Got logical expression of type '{}' {} '{}', expected 'i32' {} 'i32'.",
                 ctx.to_string(lhs_type.value()),
@@ -3876,7 +3845,7 @@ std::optional<ty::type_id> assignment_expression::type_check(
         if(!ctx.are_types_compatible(lhs_type.value(), rhs_type.value()))
         {
             throw ty::type_error{
-              loc,
+              span,
               std::format(
                 "Types don't match in binary expression. Got expression of type '{}' {} '{}'.",
                 ctx.to_string(lhs_type.value()),
@@ -3907,7 +3876,7 @@ std::optional<ty::type_id> assignment_expression::type_check(
        && lhs_type.value() != ctx.get_f64_type())
     {
         throw ty::type_error{
-          loc,
+          span,
           std::format(
             "Expected 'i32', 'i64', 'f32' or 'f64' for l.h.s. of binary operation of type '{}', got '{}'.",
             reduced_op,
@@ -3922,7 +3891,7 @@ std::optional<ty::type_id> assignment_expression::type_check(
        && rhs_type.value() != ctx.get_f64_type())
     {
         throw ty::type_error{
-          loc,
+          span,
           std::format(
             "Expected 'i32', 'i64', 'f32' or 'f64' for r.h.s. of binary operation of type '{}', got '{}'.",
             reduced_op,
@@ -3932,7 +3901,7 @@ std::optional<ty::type_id> assignment_expression::type_check(
     if(lhs_type != rhs_type)
     {
         throw ty::type_error{
-          loc,
+          span,
           std::format(
             "Types don't match in binary expression. Got expression of type '{}' {} '{}'.",
             ctx.to_string(lhs_type.value()),
@@ -4014,7 +3983,7 @@ static std::optional<std::int64_t> get_const_i32(
     if(info.type != const_::constant_type::i32)
     {
         throw internal_error{
-          expr.get_location(),
+          expr.get_span(),
           std::format(
             "Expected constant expression to be of type 'i32', got '{}'.",
             const_::to_string(info.type))};
@@ -4286,7 +4255,7 @@ std::unique_ptr<cg::rvalue> binary_expression::emit_rvalue(
     if(it == binary_op_map.end())
     {
         throw internal_error{
-          loc,
+          span,
           std::format(
             "Code generation for binary operator '{}' not implemented.",
             op.s)};
@@ -4332,7 +4301,7 @@ std::optional<ty::type_id> binary_expression::type_check(
     if(op.s == ".")    // struct access
     {
         throw internal_error{
-          loc,
+          span,
           "Struct access is not handled by binary_expression"};
     }
 
@@ -4342,13 +4311,13 @@ std::optional<ty::type_id> binary_expression::type_check(
     if(!lhs_type.has_value())
     {
         throw internal_error{
-          loc,
+          span,
           "L.h.s. in binary expression does not have a type."};
     }
     if(!rhs_type.has_value())
     {
         throw internal_error{
-          loc,
+          span,
           "R.h.s. in binary expression does not have a type."};
     }
 
@@ -4362,7 +4331,7 @@ std::optional<ty::type_id> binary_expression::type_check(
             || (lhs_type != ctx.get_i32_type() && lhs_type != ctx.get_i64_type())))
         {
             throw ty::type_error{
-              loc,
+              span,
               std::format(
                 "Got binary expression of type '{}' {} '{}', expected 'i32' {} 'i32' or 'i64' {} 'i64'.",
                 ctx.to_string(lhs_type.value()),
@@ -4384,7 +4353,7 @@ std::optional<ty::type_id> binary_expression::type_check(
            || rhs_type != ctx.get_i32_type())
         {
             throw ty::type_error{
-              loc,
+              span,
               std::format(
                 "Got shift expression of type '{}' {} '{}', expected 'i32' {} 'i32' or 'i64' {} 'i32'.",
                 ctx.to_string(lhs_type.value()),
@@ -4401,14 +4370,14 @@ std::optional<ty::type_id> binary_expression::type_check(
             if(!v.has_value())
             {
                 throw internal_error{
-                  loc,
+                  span,
                   "R.h.s. does not have a value, but is typed as 'i32' literal."};
             }
 
             if(std::get<std::int64_t>(v.value()) < 0)
             {
                 throw ty::type_error{
-                  loc,
+                  span,
                   "Negative shift counts are not allowed."};
             }
         }
@@ -4425,7 +4394,7 @@ std::optional<ty::type_id> binary_expression::type_check(
             || (lhs_type != ctx.get_i32_type() && lhs_type != ctx.get_i64_type())))
         {
             throw ty::type_error{
-              loc,
+              span,
               std::format(
                 "Got logical expression of type '{}' {} '{}', expected 'i32' {} 'i32'.",
                 ctx.to_string(lhs_type.value()),
@@ -4448,7 +4417,7 @@ std::optional<ty::type_id> binary_expression::type_check(
         if(!ctx.are_types_compatible(lhs_type.value(), rhs_type.value()))
         {
             throw ty::type_error{
-              loc,
+              span,
               std::format(
                 "Types don't match in binary expression. Got expression of type '{}' {} '{}'.",
                 ctx.to_string(lhs_type.value()),
@@ -4471,7 +4440,7 @@ std::optional<ty::type_id> binary_expression::type_check(
        && lhs_type.value() != ctx.get_f64_type())
     {
         throw ty::type_error{
-          loc,
+          span,
           std::format(
             "Expected 'i32', 'i64', 'f32' or 'f64' for l.h.s. of binary operation of type '{}', got '{}'.",
             op.s,
@@ -4486,7 +4455,7 @@ std::optional<ty::type_id> binary_expression::type_check(
        && rhs_type.value() != ctx.get_f64_type())
     {
         throw ty::type_error{
-          loc,
+          span,
           std::format(
             "Expected 'i32', 'i64', 'f32' or 'f64' for r.h.s. of binary operation of type '{}', got '{}'.",
             op.s,
@@ -4496,7 +4465,7 @@ std::optional<ty::type_id> binary_expression::type_check(
     if(lhs_type != rhs_type)
     {
         throw ty::type_error{
-          loc,
+          span,
           std::format(
             "Types don't match in binary expression. Got expression of type '{}' {} '{}'.",
             ctx.to_string(lhs_type.value()),
@@ -4554,14 +4523,14 @@ bool unary_expression::is_pure(cg::context& ctx) const
  * Add or subtract one to a value on the stack of a given type.
  *
  * @param ctx The codegen context.
- * @param loc Source location of the add.
+ * @param span Source span of the add.
  * @param ty Type to emit an add for.
  * @param add Whether to add.
  * @throws Throws a `internal_error` if the type is not one of `i8`, `i16`, `i32`, `i64`, `f32` or `f64`.
  */
 static void emit_addsub_one(
   cg::context& ctx,
-  source_location loc,
+  source_span span,
   bool add,
   cg::type ty)
 {
@@ -4593,7 +4562,7 @@ static void emit_addsub_one(
     else
     {
         throw internal_error{
-          loc,
+          span,
           std::format(
             "Wrong expression type '{}' for prefix operator '++'. Expected 'i32', 'i64', 'f32' or 'f64'.",
             ty.to_string())};
@@ -4620,7 +4589,7 @@ std::unique_ptr<cg::rvalue> unary_expression::emit_rvalue(
               if constexpr(std::is_same_v<T, cg::variable_location_info>)
               {
                   ctx.generate_load(*v);
-                  emit_addsub_one(ctx, loc, increment, v->get_type());
+                  emit_addsub_one(ctx, span, increment, v->get_type());
                   if(result_used)
                   {
                       ctx.generate_dup(*v);
@@ -4631,7 +4600,7 @@ std::unique_ptr<cg::rvalue> unary_expression::emit_rvalue(
                   // stack: [..., array_ref, array_index]
                   ctx.generate_dup2_x0({cg::type_kind::ref}, {cg::type_kind::i32});    // stack: [..., array_ref, array_index, array_ref, array_index]
                   ctx.generate_load(*v);                                               // stack: [..., array_ref, array_index, old_value]
-                  emit_addsub_one(ctx, loc, increment, v->get_type());                 // stack: [..., array_ref, array_index, new_value]
+                  emit_addsub_one(ctx, span, increment, v->get_type());                // stack: [..., array_ref, array_index, new_value]
 
                   if(result_used)
                   {
@@ -4648,7 +4617,7 @@ std::unique_ptr<cg::rvalue> unary_expression::emit_rvalue(
                   ctx.generate_dup({cg::type_kind::ref});    // stack: [..., struct_ref, struct_ref]
                   ctx.generate_load(*v);                     // stack: [..., struct_ref, old_value]
 
-                  emit_addsub_one(ctx, loc, increment, v->get_type());    // stack: [..., struct_ref, new_value]
+                  emit_addsub_one(ctx, span, increment, v->get_type());    // stack: [..., struct_ref, new_value]
 
                   if(result_used)
                   {
@@ -4660,7 +4629,7 @@ std::unique_ptr<cg::rvalue> unary_expression::emit_rvalue(
               }
               else
               {
-                  static_assert(utils::false_type<T>::value, "Unsupported lvalue location type.");
+                  static_assert(utils::false_type<T>::value, "Unsupported lvalue span type.");
               }
           },
           v->get_location());
@@ -4708,7 +4677,7 @@ std::unique_ptr<cg::rvalue> unary_expression::emit_rvalue(
         else
         {
             throw internal_error{
-              loc,
+              span,
               std::format(
                 "Type error for unary operator '-': Expected 'i8', 'i16', 'i32', 'i64', 'f32' or 'f64', got '{}'.",
                 v->get_type().to_string())};
@@ -4724,7 +4693,7 @@ std::unique_ptr<cg::rvalue> unary_expression::emit_rvalue(
            && v->get_type().get_type_kind() != cg::type_kind::i64)
         {
             throw internal_error{
-              loc,
+              span,
               std::format(
                 "Type error for unary operator '!': Expected 'i32' or 'i64', got '{}'.",
                 v->get_type().to_string())};
@@ -4757,7 +4726,7 @@ std::unique_ptr<cg::rvalue> unary_expression::emit_rvalue(
             }
 
             throw internal_error{
-              loc,
+              span,
               std::format(
                 "Type error for unary operator '~': Expected 'i8', 'i16', 'i32' or 'i64', got '{}'.",
                 v->get_type().to_string())};
@@ -4781,7 +4750,7 @@ std::unique_ptr<cg::rvalue> unary_expression::emit_rvalue(
     }
 
     throw internal_error{
-      loc,
+      span,
       std::format(
         "Code generation for unary operator '{}' not implemented.",
         op.s)};
@@ -4824,7 +4793,7 @@ std::optional<ty::type_id> unary_expression::type_check(
     if(op_it == valid_operand_types.end())
     {
         throw ty::type_error{
-          op.location,
+          op.span,
           std::format(
             "Unknown unary operator '{}'.",
             op.s)};
@@ -4834,7 +4803,7 @@ std::optional<ty::type_id> unary_expression::type_check(
     if(!operand_type.has_value())
     {
         throw internal_error{
-          operand->get_location(),
+          operand->get_span(),
           "Expression has no type."};
     }
 
@@ -4842,7 +4811,7 @@ std::optional<ty::type_id> unary_expression::type_check(
     if(type_it == op_it->second.end())
     {
         throw ty::type_error{
-          operand->get_location(),
+          operand->get_span(),
           std::format(
             "Invalid operand type '{}' for unary operator '{}'.",
             ctx.to_string(operand_type.value()),
@@ -4892,7 +4861,7 @@ std::unique_ptr<cg::rvalue> new_expression::emit_rvalue(
     if(element_type.get_type_kind() == cg::type_kind::void_)
     {
         throw internal_error{
-          loc,
+          span,
           "Cannot create array with elements of type 'void'."};
     }
 
@@ -4901,7 +4870,7 @@ std::unique_ptr<cg::rvalue> new_expression::emit_rvalue(
     if(v->get_type().get_type_kind() != cg::type_kind::i32)
     {
         throw internal_error{
-          loc,
+          span,
           std::format(
             "Expected <integer> as array size, got '{}'.",
             v->get_type().to_string())};
@@ -4945,8 +4914,8 @@ std::optional<ty::type_id> new_expression::type_check(
         }
         catch(ty::type_error& e)
         {
-            // Attach location info and re-throw.
-            e.location = type_expr->get_location();
+            // Attach span info and re-throw.
+            e.span = type_expr->get_span();
             throw;
         }
     }();
@@ -4954,13 +4923,13 @@ std::optional<ty::type_id> new_expression::type_check(
     if(!type_expr_id.has_value())
     {
         throw internal_error{
-          type_expr->get_location(),
+          type_expr->get_span(),
           "Unable to resolve type."};
     }
     if(type_expr_id == ctx.get_void_type())
     {
         throw ty::type_error{
-          type_expr->get_location(),
+          type_expr->get_span(),
           "Cannot use operator new with type 'void'."};
     }
 
@@ -4968,14 +4937,14 @@ std::optional<ty::type_id> new_expression::type_check(
     if(!array_length_type.has_value())
     {
         throw internal_error{
-          array_length_expr->get_location(),
+          array_length_expr->get_span(),
           "Array size expression has no type."};
     }
 
     if(array_length_type != ctx.get_i32_type())
     {
         throw ty::type_error{
-          array_length_expr->get_location(),
+          array_length_expr->get_span(),
           std::format(
             "Expected array size of type 'i32', got '{}'.",
             ctx.to_string(array_length_type.value()))};
@@ -5084,7 +5053,7 @@ std::unique_ptr<cg::rvalue> postfix_expression::emit_rvalue(
               }
               else
               {
-                  static_assert(utils::false_type<T>::value, "Unsupported lvalue location type.");
+                  static_assert(utils::false_type<T>::value, "Unsupported lvalue span type.");
               }
           },
           v->get_location());
@@ -5120,7 +5089,7 @@ std::unique_ptr<cg::rvalue> postfix_expression::emit_rvalue(
         else
         {
             throw internal_error{
-              op.location,
+              op.span,
               std::format(
                 "Unknown variable type for postfix operator '{}'.",
                 op.s)};
@@ -5140,7 +5109,7 @@ std::unique_ptr<cg::rvalue> postfix_expression::emit_rvalue(
     else
     {
         throw internal_error{
-          op.location,
+          op.span,
           std::format(
             "Unknown postfix operator '{}'.",
             op.s)};
@@ -5169,7 +5138,7 @@ std::optional<ty::type_id> postfix_expression::type_check(
     if(!identifier_type.has_value())
     {
         throw internal_error{
-          expr->get_location(),
+          expr->get_span(),
           "Identifier has no type."};
     }
 
@@ -5181,7 +5150,7 @@ std::optional<ty::type_id> postfix_expression::type_check(
        && identifier_type.value() != ctx.get_f64_type())
     {
         throw ty::type_error{
-          expr->get_location(),
+          expr->get_span(),
           std::format(
             "Postfix operator '{}' can only operate on 'i8', 'i16', 'i32', 'i64', 'f32' or 'f64' (found '{}').",
             op.s,
@@ -5210,7 +5179,7 @@ std::unique_ptr<prototype_ast> prototype_ast::clone() const
 
 void prototype_ast::serialize(archive& ar)
 {
-    ar & loc;
+    ar & span;
     ar & name;
     ar & args;
     ar & return_type;
@@ -5265,7 +5234,7 @@ void prototype_ast::declare(ty::context& ctx, sema::env& env)
         if(!type.has_value())
         {
             throw ctx.make_type_not_found_error(
-              std::get<2>(arg)->get_location(),
+              std::get<2>(arg)->get_span(),
               std::get<2>(arg)->get_qualified_name());
         }
 
@@ -5283,7 +5252,7 @@ void prototype_ast::declare(ty::context& ctx, sema::env& env)
     if(!type_id.has_value())
     {
         throw ctx.make_type_not_found_error(
-          return_type->get_location(),
+          return_type->get_span(),
           return_type->get_qualified_name());
     }
 
@@ -5353,7 +5322,7 @@ void block::generate_code(
         {
             ctx.get_diagnostics().report_warning(
               ctx.get_filename(),
-              expression_span(*expr),
+              expr->get_span(),
               "Expression has no effect.");
 
             // don't generate code.
@@ -5389,7 +5358,7 @@ std::unique_ptr<cg::rvalue> block::emit_rvalue(
         {
             ctx.get_diagnostics().report_warning(
               ctx.get_filename(),
-              expression_span(*expr),
+              expr->get_span(),
               "Expression has no effect.");
 
             // don't generate code.
@@ -5425,7 +5394,7 @@ void block::collect_names(co::context& ctx, bool push_anonymous_scope)
 
     if(push_anonymous_scope)
     {
-        ctx.push_scope(std::nullopt, loc);
+        ctx.push_scope(std::nullopt, span);
     }
 
     for(const auto& expr: exprs)
@@ -5504,7 +5473,7 @@ void function_expression::generate_code(
     if(!symbol_id.has_value())
     {
         throw internal_error{
-          loc,
+          span,
           std::format(
             "Function '{}' has no symbol id.",
             prototype->get_name())};
@@ -5547,7 +5516,7 @@ void function_expression::generate_code(
         if(!body)
         {
             throw internal_error{
-              loc,
+              span,
               std::format(
                 "No function body defined for '{}'.",
                 prototype->get_name())};
@@ -5559,7 +5528,7 @@ void function_expression::generate_code(
         if(ctx.get_break_continue_stack_size() != 0)
         {
             throw internal_error{
-              loc,
+              span,
               "Break-continue stack is not empty."};
         }
 
@@ -5582,7 +5551,7 @@ void function_expression::generate_code(
             {
                 // TODO Should be in caught by semantic analysis
                 throw cg::codegen_error(
-                  loc,
+                  span,
                   std::format(
                     "Missing return statement in function '{}'.",
                     fn->get_name()));
@@ -5610,7 +5579,7 @@ void function_expression::generate_code(
            != 1)
         {
             throw cg::codegen_error(
-              loc,
+              span,
               std::format(
                 "Native function '{}': Expected single argument for 'lib' attribute.",
                 prototype->get_name()));
@@ -5634,7 +5603,7 @@ void function_expression::generate_code(
         if(lib_name.empty())
         {
             throw cg::codegen_error(
-              loc,
+              span,
               std::format(
                 "Native function '{}': Invalid libary name in 'lib' attribute.",
                 prototype->get_name()));
@@ -5687,7 +5656,7 @@ void function_expression::collect_names(co::context& ctx)
       false,
       this);
 
-    ctx.push_scope(std::format("{}@function", name.s), name.location);
+    ctx.push_scope(std::format("{}@function", name.s), name.span);
     prototype->collect_names(ctx);
 
     if(body != nullptr)
@@ -5761,7 +5730,7 @@ std::unique_ptr<cg::rvalue> call_expression::emit_rvalue(
     if(!symbol_id.has_value())
     {
         throw internal_error{
-          loc,
+          span,
           std::format(
             "Callee '{}' has no symbol id.",
             callee.s)};
@@ -5817,7 +5786,7 @@ std::optional<ty::type_id> call_expression::type_check(
     if(!symbol_id.has_value())
     {
         throw internal_error{
-          loc,
+          span,
           std::format(
             "Function '{}' has no symbol id.",
             callee.s)};
@@ -5827,14 +5796,14 @@ std::optional<ty::type_id> call_expression::type_check(
     if(callee_symbol_info.type != sema::symbol_type::function)
     {
         throw ty::type_error{
-          loc,
+          span,
           "Expected function call."};
     }
 
     if(!callee_symbol_info.reference.has_value())
     {
         throw internal_error{
-          loc,
+          span,
           std::format(
             "Function '{}' has no reference.",
             callee.s)};
@@ -5846,7 +5815,7 @@ std::optional<ty::type_id> call_expression::type_check(
         if(ast_node->get_id() != ast::node_identifier::function_expression)
         {
             throw internal_error{
-              loc,
+              span,
               std::format(
                 "AST node for '{}' is not a function node.",
                 callee.s)};
@@ -5859,7 +5828,7 @@ std::optional<ty::type_id> call_expression::type_check(
         if(arg_type_ids.size() != args.size())
         {
             throw ty::type_error{
-              callee.location,
+              callee.span,
               std::format(
                 "Wrong number of arguments in function call. Expected {}, got {}.",
                 arg_type_ids.size(),
@@ -5872,13 +5841,13 @@ std::optional<ty::type_id> call_expression::type_check(
             if(!arg_type.has_value())
             {
                 throw internal_error{
-                  args[i]->get_location(),
+                  args[i]->get_span(),
                   "Argument does not have a type."};
             }
             if(!ctx.are_types_compatible(arg_type_ids[i], arg_type.value()))
             {
                 throw ty::type_error{
-                  args[i]->get_location(),
+                  args[i]->get_span(),
                   std::format(
                     "Type of argument {} does not match signature: Expected '{}', got '{}'.",
                     i + 1,
@@ -5895,7 +5864,7 @@ std::optional<ty::type_id> call_expression::type_check(
         if(exp_sym == nullptr)
         {
             throw internal_error{
-              loc,
+              span,
               std::format(
                 "Missing export entry reference for function '{}'.",
                 callee.s)};
@@ -5903,7 +5872,7 @@ std::optional<ty::type_id> call_expression::type_check(
         if(exp_sym->type != module_::symbol_type::function)
         {
             throw ty::type_error{
-              loc,
+              span,
               std::format(
                 "Exported symbol is not a function (got type '{}').",
                 module_::to_string(exp_sym->type))};
@@ -5912,7 +5881,7 @@ std::optional<ty::type_id> call_expression::type_check(
         auto desc = std::get<module_::function_descriptor>(exp_sym->desc);
 
         std::string qualified_type_str = resolve_type_name(
-          loc,
+          span,
           ctx,
           env,
           callee_symbol_info.declaring_module,
@@ -5924,7 +5893,7 @@ std::optional<ty::type_id> call_expression::type_check(
             // FIXME should this be an internal error? It's more a type resolution error.
             //       it should be an internal error if types were checked at module import.
             throw ctx.make_type_not_found_error(
-              loc,
+              span,
               qualified_type_str);
         }
 
@@ -5942,7 +5911,7 @@ std::optional<ty::type_id> call_expression::type_check(
         if(desc.signature.arg_types.size() != args.size())
         {
             throw ty::type_error{
-              callee.location,
+              callee.span,
               std::format(
                 "Wrong number of arguments in function call. Expected {}, got {}.",
                 desc.signature.arg_types.size(),
@@ -5952,7 +5921,7 @@ std::optional<ty::type_id> call_expression::type_check(
         for(std::size_t i = 0; i < args.size(); ++i)
         {
             std::string type_str = resolve_type_name(
-              loc,
+              span,
               ctx,
               env,
               callee_symbol_info.declaring_module,
@@ -5964,9 +5933,9 @@ std::optional<ty::type_id> call_expression::type_check(
                 // FIXME should this be an internal error? It's more a type resolution error.
                 //       it should be an internal error if types were checked at module import.
 
-                // Attach the call-site location as the best available source location.
+                // Attach the call-site span as the best available source information.
                 throw ctx.make_type_not_found_error(
-                  callee.location,
+                  callee.span,
                   type_str);
             }
 
@@ -5983,13 +5952,13 @@ std::optional<ty::type_id> call_expression::type_check(
             if(!arg_type.has_value())
             {
                 throw internal_error{
-                  args[i]->get_location(),
+                  args[i]->get_span(),
                   "Argument does not have a type."};
             }
             if(!ctx.are_types_compatible(expected_arg_type.value(), arg_type.value()))
             {
                 throw ty::type_error{
-                  args[i]->get_location(),
+                  args[i]->get_span(),
                   std::format(
                     "Type of argument {} does not match signature: Expected '{}', got '{}'.",
                     i + 1,
@@ -6005,13 +5974,13 @@ std::optional<ty::type_id> call_expression::type_check(
         if(!v.has_value())
         {
             throw internal_error{
-              index_expr->get_location(),
+              index_expr->get_span(),
               "Index expression has no type."};
         }
         if(!ctx.are_types_compatible(ctx.get_i32_type(), v.value()))
         {
             throw ty::type_error{
-              loc,
+              span,
               std::format(
                 "Expected <integer> for array element access, got '{}'.",
                 ctx.to_string(v.value()))};
@@ -6020,7 +5989,7 @@ std::optional<ty::type_id> call_expression::type_check(
         if(!ctx.is_array(return_type))
         {
             throw ty::type_error{
-              loc,
+              span,
               "Cannot use subscript on non-array type."};
         }
 
@@ -6121,14 +6090,14 @@ std::optional<ty::type_id> return_statement::type_check(
     if(!env.current_function_name.has_value())
     {
         throw internal_error{
-          loc,
+          span,
           "Current function has no name."};
     }
     if(!env.current_function_return_type.has_value())
     {
         // Should already be a parsing error.
         throw internal_error{
-          loc,
+          span,
           "Return statement encountered outside a function."};
     }
 
@@ -6137,7 +6106,7 @@ std::optional<ty::type_id> return_statement::type_check(
         if(expr)
         {
             throw ty::type_error{
-              loc,
+              span,
               std::format(
                 "Function '{}' has return type 'void' and cannot return a value.",
                 env.current_function_name.value())};
@@ -6148,7 +6117,7 @@ std::optional<ty::type_id> return_statement::type_check(
         if(expr == nullptr)
         {
             throw ty::type_error{
-              loc,
+              span,
               std::format(
                 "Function '{}' must return a value of type '{}'.",
                 env.current_function_name.value(),
@@ -6159,7 +6128,7 @@ std::optional<ty::type_id> return_statement::type_check(
         if(!ret_type.has_value())
         {
             throw internal_error{
-              loc,
+              span,
               "Return expression has no type."};
         }
 
@@ -6168,7 +6137,7 @@ std::optional<ty::type_id> return_statement::type_check(
              ret_type.value()))
         {
             throw ty::type_error{
-              loc,
+              span,
               std::format(
                 "Function '{}' must return a value of type '{}', got '{}'",
                 env.current_function_name.value(),
@@ -6233,7 +6202,7 @@ void if_statement::generate_code(
     if(condition_v->get_type().get_type_kind() != cg::type_kind::i32)
     {
         throw internal_error{
-          loc,
+          span,
           std::format(
             "Expected if condition to be of type 'i32', got '{}.'",
             condition_v->get_type().to_string())};
@@ -6320,14 +6289,14 @@ std::optional<ty::type_id> if_statement::type_check(
     if(!condition_type.has_value())
     {
         throw internal_error{
-          condition->get_location(),
+          condition->get_span(),
           "Condition has no type."};
     }
 
     if(condition_type.value() != ctx.get_i32_type())
     {
         throw ty::type_error{
-          loc,
+          span,
           std::format(
             "Expected if condition to be of type 'i32', got '{}'.",
             ctx.to_string(condition_type.value()))};
@@ -6392,7 +6361,7 @@ void while_statement::generate_code(
 
             ctx.push_loop_context({merge_basic_block, body_basic_block});
             while_block->generate_code(ctx);
-            ctx.pop_loop_context(loc);
+            ctx.pop_loop_context(span);
 
             if(auto* bb = ctx.get_insertion_point();
                bb && !bb->is_terminated())
@@ -6426,7 +6395,7 @@ void while_statement::generate_code(
     if(v->get_type().get_type_kind() != cg::type_kind::i32)
     {
         throw internal_error{
-          loc,
+          span,
           std::format(
             "Expected while condition to be of type 'i32', got '{}'.",
             v->get_type().to_string())};
@@ -6440,7 +6409,7 @@ void while_statement::generate_code(
 
     ctx.push_loop_context({merge_basic_block, condition_basic_block});
     while_block->generate_code(ctx);
-    ctx.pop_loop_context(loc);
+    ctx.pop_loop_context(span);
 
     if(auto* bb = ctx.get_insertion_point();
        bb && !bb->is_terminated())
@@ -6468,14 +6437,14 @@ std::optional<ty::type_id> while_statement::type_check(
     if(!condition_type.has_value())
     {
         throw internal_error{
-          condition->get_location(),
+          condition->get_span(),
           "Condition has no type."};
     }
 
     if(condition_type.value() != ctx.get_i32_type())
     {
         throw ty::type_error{
-          loc,
+          span,
           std::format(
             "Expected while condition to be of type 'i32', got '{}'.",
             ctx.to_string(condition_type.value()))};
@@ -6505,7 +6474,7 @@ std::unique_ptr<expression> break_statement::clone() const
 void break_statement::generate_code(
   cg::context& ctx) const
 {
-    auto [break_block, continue_block] = ctx.top_break_continue(loc);
+    auto [break_block, continue_block] = ctx.top_break_continue(span);
     ctx.generate_branch(break_block);
     ctx.set_insertion_point(nullptr);
 }
@@ -6522,7 +6491,7 @@ std::unique_ptr<expression> continue_statement::clone() const
 void continue_statement::generate_code(
   cg::context& ctx) const
 {
-    auto [break_block, continue_block] = ctx.top_break_continue(loc);
+    auto [break_block, continue_block] = ctx.top_break_continue(span);
     ctx.generate_branch(continue_block);
     ctx.set_insertion_point(nullptr);
 }
@@ -6556,7 +6525,7 @@ void translation_unit::collect_names(co::context& ctx)
     super::collect_names(ctx);
 
     // push anonymous scope
-    ctx.push_scope(std::nullopt, loc);
+    ctx.push_scope(std::nullopt, span);
 
     for(const auto& decl: decls)
     {

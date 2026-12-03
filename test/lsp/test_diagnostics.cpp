@@ -46,7 +46,7 @@ TEST(diagnostics, range_conversion)
       "123456789012345\n";
     // 1-based: line 5, column 10, length 3
     // -> 0-based: line 4, char 9 to 12
-    slang::compiler::diagnostics::source_span span{{5, 10}, 3};
+    slang::source_span span{48, 51};
     const auto range = slang::lsp::to_lsp_range(span, source);
     EXPECT_EQ(range.start.line, 4);
     EXPECT_EQ(range.start.character, 9);

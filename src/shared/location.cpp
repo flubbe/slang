@@ -1,7 +1,7 @@
 /**
  * slang - a simple scripting language.
  *
- * source location definition.
+ * source span implementation.
  *
  * \author Felix Lubbe
  * \copyright Copyright (c) 2026
@@ -10,59 +10,24 @@
 
 #include "location.h"
 
-#include <format>
+#include "utils.h"
 
 namespace slang
 {
 
-/*
- * source_location.
- */
-
-source_location source_location::advance(
-  std::string_view source,
-  std::size_t offset) const
-{
-    auto result = *this;
-
-    for(std::size_t i = 0; i < offset; ++i)
-    {
-        if(source[i] == '\n')
-        {
-            ++result.line;
-            result.col = 1;
-        }
-        else
-        {
-            ++result.col;
-        }
-    }
-
-    return result;
-}
-
 archive& operator&(
   archive& ar,
-  source_location& loc)
+  source_span& span)
 {
-    vle_int i{utils::numeric_cast<std::int64_t>(loc.col)};
+    vle_int i{utils::numeric_cast<std::int64_t>(span.start)};
     ar & i;
-    loc.col = i.i;
+    span.start = utils::numeric_cast<std::size_t>(i.i);
 
-    i.i = utils::numeric_cast<std::int64_t>(loc.line);
+    i.i = utils::numeric_cast<std::int64_t>(span.end);
     ar & i;
-    loc.line = i.i;
+    span.end = utils::numeric_cast<std::size_t>(i.i);
 
     return ar;
-}
-
-std::string to_string(
-  const source_location& loc)
-{
-    return std::format(
-      "{}:{}",
-      loc.line,
-      loc.col);
 }
 
 }    // namespace slang

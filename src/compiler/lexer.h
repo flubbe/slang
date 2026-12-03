@@ -23,7 +23,7 @@ namespace slang
 {
 
 /**
- * An error during lexing, carrying the source location of the offending input.
+ * An error during lexing, carrying the source span of the offending input.
  */
 struct lexical_error : public source_error
 {
@@ -36,14 +36,8 @@ class lexer
     /** Lexer input. */
     std::string input;
 
-    /** Current position in the input string. */
-    std::string::iterator position;
-
-    /** Current location (i.e., line and column). */
-    source_location location;
-
-    /** Tab size. */
-    std::size_t tab_size{default_tab_size};
+    /** Current position in the input string, as a byte offset. */
+    std::size_t position{0};
 
 protected:
     /**
@@ -54,64 +48,48 @@ protected:
     [[nodiscard]]
     std::optional<char> peek() const
     {
-        if(position >= input.end())
+        if(position >= input.size())
         {
             return std::nullopt;
         }
 
-        return *position;
+        return input[position];
     }
 
     /**
-     * Get a character and advance the current position. Updates the location info.
+     * Look ahead two characters.
+     *
+     * @return The character after next, or std::nullopt if the end of the stream was reached.
+     */
+    [[nodiscard]]
+    std::optional<char> peek_next() const
+    {
+        if(position + 1 >= input.size())
+        {
+            return std::nullopt;
+        }
+
+        return input[position + 1];
+    }
+
+    /**
+     * Get a character and advance the current position.
      *
      * @return The character at the current position, or std::nullopt if the end of the stream was reached.
      */
     std::optional<char> get()
     {
-        if(position >= input.end())
+        if(position >= input.size())
         {
             return std::nullopt;
         }
 
-        std::optional<char> c = *(position++);
-        if(!c)
-        {
-            return std::nullopt;
-        }
-
-        if(c == '\t')
-        {
-            location.col += tab_size;
-        }
-        else if(c == '\n')
-        {
-            ++location.line;
-            location.col = 1;
-        }
-        else if(c == '\r')
-        {
-            location.col = 1;
-        }
-        else if(c == '\v')
-        {
-            ++location.line;
-        }
-        else
-        {
-            ++location.col;
-        }
-
-        return c;
+        return input[position++];
     }
 
 public:
-    /** Default tab size (4). */
-    static constexpr std::size_t default_tab_size{4};
-
     /** Construct a new lexer instance. */
     lexer()
-    : position{input.begin()}
     {
     }
 
@@ -123,7 +101,6 @@ public:
     explicit lexer(
       std::string str)
     : input{std::move(str)}
-    , position{input.begin()}
     {
     }
 
@@ -147,7 +124,7 @@ public:
       const std::string& str)
     {
         input = str;
-        position = input.begin();
+        position = 0;
     }
 
     /**
@@ -158,7 +135,7 @@ public:
     [[nodiscard]]
     bool eof() const
     {
-        return position >= input.end();
+        return position >= input.size();
     }
 
     /**
@@ -179,42 +156,14 @@ public:
       std::string_view input);
 
     /**
-     * Set the horizonal tab size.
+     * Get the current byte offset.
      *
-     * @param s How many spaces a tab is interpreted as. Must be at least 1.
-     * @throws Throws `std::runtime_error` if the size was zero.
-     */
-    void set_tab_size(
-      std::size_t s)
-    {
-        if(s == 0)
-        {
-            throw std::runtime_error{
-              "Invalid tab size."};
-        }
-        tab_size = s;
-    }
-
-    /**
-     * Get the horizontal tab size.
-     *
-     * @return The current horizontal tab size.
+     * @return The current byte offset.
      */
     [[nodiscard]]
-    std::size_t get_tab_size() const
+    std::size_t get_offset() const
     {
-        return tab_size;
-    }
-
-    /**
-     * Get the current location.
-     *
-     * @return The current location.
-     */
-    [[nodiscard]]
-    source_location get_location() const
-    {
-        return location;
+        return position;
     }
 
     /**

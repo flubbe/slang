@@ -29,7 +29,7 @@ namespace slang::macro
  *     string, `args[1..]` = the format arguments).
  * @param arg_types Resolved type of each format argument, aligned with
  *     `args[1..]` (i.e. `arg_types[i]` is the type of `args[i + 1]`).
- * @param call_loc Source location for generated tokens.
+ * @param call_loc Source span for generated tokens.
  * @param type_ctx Typing context used for argument-type validation.
  * @return Token stream representing the expanded macro body.
  * @throws `macro_error` if the arguments are missing or unsupported.
@@ -40,7 +40,7 @@ token_stream
   expand_format_builtin(
     const std::vector<token_stream>& args,
     const std::vector<typing::type_id>& arg_types,
-    source_location call_loc,
+    source_span call_loc,
     const typing::context& type_ctx);
 
 }    // namespace slang::macro

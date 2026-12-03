@@ -23,26 +23,33 @@ namespace slang
 {
 
 /**
- * Base for compiler front-end errors that carry a source location.
+ * Base for compiler front-end errors that carry a source span.
  *
- * The location and offending text are stored on the exception so that a
- * recovery point (e.g. the command line) can turn the error into a rich
- * diagnostic without string-parsing the message.
+ * The span is stored on the exception so that a recovery point (e.g. the
+ * command line) can turn the error into a rich diagnostic without
+ * string-parsing the message.
  */
 struct source_error : public std::runtime_error
 {
-    /** Source location where the error occurred. */
-    source_location location{};
-
-    /** Offending text (e.g. the offending token), used to size the snippet span. */
-    std::optional<std::string> text{};
+    /** Source span where the error occurred. */
+    source_span span{};
 
     /**
-     * The human-readable message without any location prefix.
+     * An optional secondary span related to the error, e.g. the original
+     * declaration for a redefinition. Rendered as a note by the reporting
+     * site.
+     */
+    std::optional<source_span> related_span{};
+
+    /** Label for the related span, e.g. "previous definition". */
+    std::optional<std::string> related_label{};
+
+    /**
+     * The human-readable message.
      *
-     * `what()` carries a `"<line>:<col>: <message>"` prefix for contexts that
-     * print the exception directly; `message` holds the bare message so the
-     * diagnostics can reformat it.
+     * `what()` carries the message for contexts that print the exception
+     * directly; `message` holds the same text for the diagnostics, which
+     * render the span separately.
      */
     std::string message{};
 
@@ -90,7 +97,7 @@ struct source_error : public std::runtime_error
         return std::forward<Self>(self);
     }
 
-    /** Construct from a message only; the location defaults to the file start. */
+    /** Construct from a message only; the span defaults to the file start. */
     explicit source_error(
       const std::string& m)
     : std::runtime_error{m}
@@ -99,23 +106,16 @@ struct source_error : public std::runtime_error
     }
 
     /**
-     * Construct with a location and message.
+     * Construct with a span and message.
      *
-     * @param loc The location the error refers to.
-     * @param m The human-readable message (without a location prefix).
-     * @param text Offending text, used to size the snippet span (optional).
+     * @param span The span the error refers to.
+     * @param m The human-readable message.
      */
     source_error(
-      source_location loc,
-      const std::string& m,
-      std::optional<std::string> text = std::nullopt)
-    : std::runtime_error{
-        std::format(
-          "{}: {}",
-          to_string(loc),
-          m)}
-    , location{loc}
-    , text{std::move(text)}
+      source_span span,
+      const std::string& m)
+    : std::runtime_error{m}
+    , span{span}
     , message{m}
     {
     }
@@ -130,19 +130,27 @@ struct source_error : public std::runtime_error
  */
 struct internal_error : public std::runtime_error
 {
-    /** Source location where the error occurred, if available. */
-    std::optional<source_location> location{};
+    /** Source span where the error occurred, if available. */
+    std::optional<source_span> span{};
 
     /**
-     * The human-readable message without any location prefix.
+     * An optional secondary span related to the error, rendered as a note
+     * by the reporting site.
+     */
+    std::optional<source_span> related_span{};
+
+    /** Label for the related span. */
+    std::optional<std::string> related_label{};
+
+    /**
+     * The human-readable message.
      *
-     * `what()` carries a `"<line>:<col>: <message>"` prefix when a location is
-     * present (for contexts that print the exception directly); `message` holds
-     * the bare message so the diagnostics can reformat it without parsing.
+     * `what()` carries the message for contexts that print the exception
+     * directly; `message` holds the same text for the diagnostics.
      */
     std::string message{};
 
-    /** Construct from a message only; no location. */
+    /** Construct from a message only; no span. */
     internal_error(
       const std::string& m)
     : std::runtime_error{m}
@@ -151,20 +159,16 @@ struct internal_error : public std::runtime_error
     }
 
     /**
-     * Construct with a location and message.
+     * Construct with a span and message.
      *
-     * @param loc The location the error refers to.
-     * @param m The human-readable message (without a location prefix).
+     * @param span The span the error refers to.
+     * @param m The human-readable message.
      */
     internal_error(
-      source_location loc,
+      source_span span,
       const std::string& m)
-    : std::runtime_error{
-        std::format(
-          "{}: {}",
-          to_string(loc),
-          m)}
-    , location{loc}
+    : std::runtime_error{m}
+    , span{span}
     , message{m}
     {
     }

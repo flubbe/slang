@@ -38,7 +38,7 @@ std::vector<token>
     const char* fn,
     const token_stream& arg,
     bool cast_to_i32,
-    source_location call_loc)
+    source_span call_loc)
 {
     std::vector<token> body;
     body.reserve(arg.data().size() + 6);
@@ -80,7 +80,7 @@ std::vector<token>
 void append_concat_item(
   std::vector<token>& result,
   const std::vector<token>& item,
-  source_location call_loc)
+  source_span call_loc)
 {
     if(item.empty())
     {
@@ -117,7 +117,7 @@ void append_concat_item(
 }
 
 /** A string‑literal token carrying `content` as both its text and its value. */
-token string_literal_token(const std::string& content, source_location loc)
+token string_literal_token(const std::string& content, source_span loc)
 {
     return {
       content,
@@ -136,7 +136,7 @@ token string_literal_token(const std::string& content, source_location loc)
 token_stream expand_format_builtin(
   const std::vector<token_stream>& args,
   const std::vector<typing::type_id>& arg_types,
-  source_location call_loc,
+  source_span call_loc,
   const typing::context& type_ctx)
 {
     /*
@@ -173,7 +173,7 @@ token_stream expand_format_builtin(
      * 2. Parse placeholders.
      */
     const auto placeholders =
-      format_util::parse_format_string(fmt, fmt_tok.location);
+      format_util::parse_format_string(fmt, fmt_tok.span);
 
     /*
      * 3. Validate argument types.  arg_types is aligned with args[1..],
@@ -195,7 +195,7 @@ token_stream expand_format_builtin(
           arg_types[i],                 // NOLINT(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access)
           placeholders[i].specifier,    // NOLINT(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access)
           type_ctx,
-          fmt_tok.location);
+          fmt_tok.span);
     }
 
     std::vector<token> result;

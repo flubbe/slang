@@ -63,9 +63,8 @@ bool token_position_matches(
         return false;
     }
 
-    const auto start = to_lsp_position(source, tok.location);
-    const auto start_offset = position_to_offset(source, start);
-    const auto end = offset_to_position(source, start_offset + tok.s.size());
+    const auto start = offset_to_position(source, tok.span.start);
+    const auto end = offset_to_position(source, tok.span.end);
 
     return start.line == pos.line
            && start.character <= pos.character
@@ -316,13 +315,13 @@ std::string clean_doc_comment(
  */
 std::optional<std::string> extract_doc_comment(
   const std::vector<slang::token>& tokens,
-  const slang::source_location& name_location)
+  const slang::source_span& name_span)
 {
     const auto name_it = std::ranges::find_if(
       tokens,
-      [&name_location](const slang::token& tok)
+      [&name_span](const slang::token& tok)
       {
-          return tok.location == name_location;
+          return tok.span == name_span;
       });
     if(name_it == tokens.end())
     {
@@ -437,7 +436,7 @@ std::string extract_module_doc_comment(
             return {};
         }
 
-        return extract_doc_comment(mod_tokens.data(), decl->location)
+        return extract_doc_comment(mod_tokens.data(), decl->span)
           .value_or("");
     }
     catch(const std::exception&)
@@ -950,7 +949,7 @@ std::optional<hover_item> module_function_hover(
     {
         doc = extract_doc_comment(
                 mod->tokens.data(),
-                mod_proto->get_name_token().location)
+                mod_proto->get_name_token().span)
                 .value_or("");
     }
 
@@ -1000,7 +999,7 @@ std::optional<const_::const_info> imported_constant_source_info(
     {
         item.doc = extract_doc_comment(
                      analysis->tokens.data(),
-                     mod_const->as_named_expression()->get_name_token().location)
+                     mod_const->as_named_expression()->get_name_token().span)
                      .value_or("");
     }
 
@@ -1084,7 +1083,7 @@ std::optional<hover_item> find_type_hover(
     {
         doc = extract_doc_comment(
                 tokens.data(),
-                decl->location)
+                decl->span)
                 .value_or("");
     }
 
@@ -1197,7 +1196,7 @@ std::optional<hover_item> find_hover_info(
             {
                 doc = extract_doc_comment(
                         tokens.data(),
-                        prototype->get_name_token().location)
+                        prototype->get_name_token().span)
                         .value_or("");
             }
             return hover_item{
@@ -1331,7 +1330,7 @@ std::optional<hover_item> find_hover_info(
               .definition = std::nullopt,
               .doc = extract_doc_comment(
                        tokens.data(),
-                       named->get_name_token().location)
+                       named->get_name_token().span)
                        .value_or("")};
 
             if(target->get_id() == ast::node_identifier::constant_declaration_expression)

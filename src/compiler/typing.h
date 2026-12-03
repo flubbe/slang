@@ -73,22 +73,20 @@ T throw_or(
  * Unwrap a fallible type-context lookup, or throw a `type_error` at `loc`.
  *
  * @param value The result of a fallible getter (e.g. `get_type_info`).
- * @param loc The source location of the error.
+ * @param loc The source span of the error.
  * @param message Message used for the thrown error when `value` is empty.
- * @param text Offending text, sized into the diagnostic snippet (optional).
  * @throws `type_error` if `value` is empty.
  * @returns Returns the contained value.
  */
 template<typename T>
 T throw_or(
   const std::optional<T>& value,
-  source_location loc,
-  const std::string& message,
-  std::optional<std::string> text = std::nullopt)
+  source_span loc,
+  const std::string& message)
 {
     if(!value.has_value())
     {
-        throw type_error{loc, message, text};
+        throw type_error{loc, message};
     }
 
     return *value;
@@ -404,14 +402,12 @@ public:
      * Create a located `type_error` for an unknown type, computing a
      * "did you mean" suggestion from known types.
      *
-     * @param loc Error source location.
+     * @param loc Error source span.
      * @param name The missing type's name.
-     * @param text The offending token text (optional, defaults to name).
      */
     [[nodiscard]] type_error make_type_not_found_error(
-      source_location loc,
-      const std::string& name,
-      std::optional<std::string> text = std::nullopt) const;
+      source_span loc,
+      const std::string& name) const;
 
     /**
      * Get the full type info for an existing type.

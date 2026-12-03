@@ -101,39 +101,6 @@ std::size_t utf16_units_for_sequence(std::string_view text, std::size_t offset)
     return code_point > 0xFFFF ? 2 : 1;
 }
 
-std::size_t compiler_location_to_offset(
-  std::string_view source,
-  slang::source_location location)
-{
-    std::size_t line = 1;
-    std::size_t offset = 0;
-    while(line < location.line && offset < source.size())
-    {
-        if(source[offset++] == '\n')
-        {
-            ++line;
-        }
-    }
-
-    std::size_t visual_column = 0;
-    const std::size_t target_column =
-      location.col > 0 ? location.col - 1 : 0;
-    while(offset < source.size()
-          && source[offset] != '\n'
-          && source[offset] != '\r'
-          && visual_column < target_column)
-    {
-        const std::size_t width = source[offset] == '\t' ? 4 : 1;
-        if(visual_column + width > target_column)
-        {
-            break;
-        }
-        visual_column += width;
-        ++offset;
-    }
-    return offset;
-}
-
 }    // namespace
 
 lsp_diagnostic_severity to_lsp_severity(slang::compiler::diagnostics::severity s)
@@ -225,23 +192,13 @@ lsp_position offset_to_position(
     return pos;
 }
 
-lsp_position to_lsp_position(
-  std::string_view source,
-  slang::source_location location)
-{
-    return offset_to_position(
-      source,
-      compiler_location_to_offset(source, location));
-}
-
 lsp_range to_lsp_range(
-  const slang::compiler::diagnostics::source_span& span,
+  const slang::source_span& span,
   std::string_view source)
 {
-    const std::size_t start_offset =
-      compiler_location_to_offset(source, span.location);
+    const std::size_t start_offset = std::min(span.start, source.size());
     const std::size_t end_offset =
-      std::min(start_offset + std::max<std::size_t>(span.length, 1), source.size());
+      std::min(std::max(span.end, start_offset + 1), source.size());
 
     return lsp_range{
       .start = offset_to_position(source, start_offset),
@@ -265,14 +222,9 @@ std::vector<lsp_diagnostic> compute_diagnostics(
 
     auto report_source_error = [&](const slang::source_error& error)
     {
-        std::size_t length = 1;
-        if(error.text.has_value() && !error.text->empty())
-        {
-            length = error.text->size();
-        }
         diag_ctx.report_error(
           uri,
-          diag::source_span{error.location, length},
+          error.span,
           error.message);
     };
 
@@ -292,7 +244,7 @@ std::vector<lsp_diagnostic> compute_diagnostics(
     {
         diag_ctx.report_error(
           uri,
-          slang::compiler::diagnostics::source_span{{1, 1}, 1},
+          slang::source_span{0, 1},
           error.what());
     }
 

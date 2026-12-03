@@ -21,13 +21,26 @@
 namespace slang::format_util
 {
 
+namespace
+{
+
+/** Span of the character at byte index `i` within the format string. */
+source_span char_span(
+  const source_span& loc,
+  std::size_t i)
+{
+    return {loc.start + i, loc.start + i + 1};
+}
+
+}    // namespace
+
 /*
  * parse_format_string.
  */
 
 std::vector<placeholder> parse_format_string(
   std::string_view fmt,
-  source_location loc)
+  source_span loc)
 {
     std::vector<placeholder> placeholders;
     std::optional<placeholder> current{std::nullopt};
@@ -41,7 +54,7 @@ std::vector<placeholder> parse_format_string(
             if(current.has_value())
             {
                 throw format_error{
-                  loc.advance(fmt, i),
+                  char_span(loc, i),
                   "Invalid format string: nested placeholder."};
             }
 
@@ -64,7 +77,7 @@ std::vector<placeholder> parse_format_string(
                    && current_specifier.empty())
                 {
                     throw format_error{
-                      loc.advance(fmt, i),
+                      char_span(loc, i),
                       "Invalid format string: empty format specifier."};
                 }
 
@@ -77,7 +90,7 @@ std::vector<placeholder> parse_format_string(
                        && current_specifier[0] != 's'))
                 {
                     throw format_error{
-                      loc.advance(fmt, i),
+                      char_span(loc, i),
                       std::format(
                         "Unsupported format specifier: '{}'.",
                         current_specifier)};
@@ -104,7 +117,7 @@ std::vector<placeholder> parse_format_string(
                 }
 
                 throw format_error{
-                  loc.advance(fmt, i),
+                  char_span(loc, i),
                   "Invalid format string: unmatched '}'."};
             }
         }
@@ -118,7 +131,7 @@ std::vector<placeholder> parse_format_string(
                     if(has_specifier_delimiter)
                     {
                         throw format_error{
-                          loc.advance(fmt, i),
+                          char_span(loc, i),
                           "Invalid format string: repeated specifier delimiter."};
                     }
 
@@ -134,7 +147,7 @@ std::vector<placeholder> parse_format_string(
     if(current.has_value())
     {
         throw format_error{
-          loc.advance(fmt, current->start),
+          char_span(loc, current->start),
           "Invalid format string: unmatched '{'."};
     }
 
@@ -149,7 +162,7 @@ void validate_arg_type(
   typing::type_id arg_type,
   const std::optional<char>& specifier,
   const typing::context& ctx,
-  source_location loc)
+  source_span loc)
 {
     if(!specifier.has_value())
     {

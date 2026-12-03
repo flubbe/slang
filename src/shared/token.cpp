@@ -155,7 +155,7 @@ static void serialize_token_value(
 archive& operator&(archive& ar, token& tok)
 {
     ar & tok.s;
-    ar & tok.location;
+    ar & tok.span;
     ar & tok.type;
 
     serialize_token_value(ar, tok.type, tok.value);
