@@ -200,6 +200,31 @@ protected:
     }
 
     /**
+     * Get the end location (one past the last character) of the last
+     * consumed token.
+     *
+     * @return Returns the end location of the last consumed token.
+     */
+    source_location last_consumed_token_end() const
+    {
+        // `current_token` equals `(*tokens)[token_index - 1]`, except for
+        // the EOF token, which is not consumed (see `get_next_token`).
+        const bool current_is_eof
+          = current_token.has_value() && current_token->type == token_type::eof;
+        const std::size_t last
+          = current_is_eof ? token_index - 1 : token_index - 2;
+
+        if(last >= tokens->size())
+        {
+            return current_token.has_value() ? current_token->location
+                                             : source_location{};
+        }
+
+        const token& tok = (*tokens)[last];
+        return tok.location.advance(tok.s.size());
+    }
+
+    /**
      * Get the precedence value for the current token.
      *
      * @return The precedence value for the current token. Returns -1 if the current token is not a binary operator.

@@ -39,6 +39,30 @@ namespace
 {
 
 /**
+ * Build a source span covering a full expression.
+ *
+ * Uses the expression's end location when it is on the same line as the
+ * start location; otherwise falls back to a single-character span.
+ *
+ * @param expr The expression.
+ * @returns Returns the source span of the expression.
+ */
+diag::source_span expression_span(
+  const expression& expr)
+{
+    const auto& start = expr.get_location();
+    const auto& end = expr.get_end_location();
+    if(end.has_value()
+       && end->line == start.line
+       && end->col > start.col)
+    {
+        return {start, end->col - start.col};
+    }
+
+    return {start, 1};
+}
+
+/**
  * Resolve a type string into a qualified name.
  *
  * @param loc Location for error reporting.
@@ -5329,7 +5353,7 @@ void block::generate_code(
         {
             ctx.get_diagnostics().report_warning(
               ctx.get_filename(),
-              expr->get_location(),
+              expression_span(*expr),
               "Expression has no effect.");
 
             // don't generate code.
@@ -5365,7 +5389,7 @@ std::unique_ptr<cg::rvalue> block::emit_rvalue(
         {
             ctx.get_diagnostics().report_warning(
               ctx.get_filename(),
-              expr->get_location(),
+              expression_span(*expr),
               "Expression has no effect.");
 
             // don't generate code.

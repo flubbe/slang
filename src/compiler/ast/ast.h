@@ -72,6 +72,13 @@ protected:
     /** The expression's location. */
     source_location loc;
 
+    /**
+     * The expression's end location (one past the last character), if known.
+     * Only set by the parser; not serialized, so deserialized expressions
+     * fall back to the start location.
+     */
+    std::optional<source_location> end_location;
+
     /** Namespace stack for the expression. */
     std::vector<std::string> namespace_stack;
 
@@ -560,6 +567,19 @@ public:
     const source_location& get_location() const
     {
         return loc;
+    }
+
+    /** Get the expression's end location, or `std::nullopt` if unknown. */
+    [[nodiscard]]
+    const std::optional<source_location>& get_end_location() const
+    {
+        return end_location;
+    }
+
+    /** Set the expression's end location (one past the last character). */
+    void set_end_location(source_location end)
+    {
+        end_location = end;
     }
 
     /** Get all child nodes. */

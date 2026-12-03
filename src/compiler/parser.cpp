@@ -918,36 +918,52 @@ std::unique_ptr<ast::block> parser::parse_block(bool skip_closing_brace)
     std::vector<std::unique_ptr<ast::expression>> stmts;
     while(current_token->s != "}")
     {
+        std::unique_ptr<ast::expression> stmt;
+
         if(current_token->s == "#")
         {
             auto directive = get_directive();
 
             // evaluate statement within the context of this directive.
             push_directive(directive.first, directive.second);
-            auto stmt = parse_block_stmt();
+            auto directive_stmt = parse_block_stmt();
             pop_directive();
 
-            if(stmt)
+            if(directive_stmt)
             {
-                stmts.emplace_back(
-                  std::make_unique<ast::directive_expression>(
-                    std::move(directive.first),
-                    std::move(directive.second),
-                    std::move(stmt)));
+                stmt = std::make_unique<ast::directive_expression>(
+                  std::move(directive.first),
+                  std::move(directive.second),
+                  std::move(directive_stmt));
             }
         }
         else if(current_token->s == "{")
         {
-            stmts.emplace_back(parse_block());
+            stmt = parse_block();
         }
         else
         {
-            auto stmt = parse_block_stmt();
-            if(stmt)
-            {
-                stmts.emplace_back(std::move(stmt));
-            }
+            stmt = parse_block_stmt();
         }
+
+        if(stmt)
+        {
+            // The statement is complete: the last consumed token is the
+            // statement's last token (the terminating ';' or closing '}',
+            // or the last token in completion mode).
+            stmt->set_end_location(last_consumed_token_end());
+
+            stmts.emplace_back(std::move(stmt));
+        }
+    }
+
+    auto result = std::make_unique<ast::block>(
+      loc,
+      std::move(stmts));
+    if(current_token.has_value() && current_token->s == "}")
+    {
+        result->set_end_location(
+          current_token->location.advance(current_token->s.size()));
     }
 
     if(skip_closing_brace)
@@ -955,9 +971,7 @@ std::unique_ptr<ast::block> parser::parse_block(bool skip_closing_brace)
         get_next_token();    // skip "}". (We might hit the end of the input.)
     }
 
-    return std::make_unique<ast::block>(
-      loc,
-      std::move(stmts));
+    return result;
 }
 
 std::unique_ptr<ast::expression> parser::parse_block_stmt()
@@ -1181,7 +1195,9 @@ std::unique_ptr<ast::expression> parser::parse_bin_op_rhs(
 {
     while(true)
     {
-        source_location loc = current_token->location;
+        // Use the left operand's location as the expression's location, so
+        // that compound expressions start at their first token.
+        source_location loc = lhs->get_location();
 
         int tok_prec = get_token_precedence();
         if(tok_prec < prec)
