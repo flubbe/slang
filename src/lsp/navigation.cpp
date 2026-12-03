@@ -46,11 +46,16 @@ namespace fs = std::filesystem;
 namespace slang::lsp
 {
 
-std::string file_uri_from_path(const std::filesystem::path& path)
+std::string file_uri_from_path(
+  const std::filesystem::path& path)
 {
     std::error_code error;
     const fs::path canonical_path = fs::canonical(path, error);
-    const std::string generic = (!error ? canonical_path : path).generic_string();
+    const std::string generic = (!error
+                                   ? canonical_path
+                                   : path)
+                                  .generic_string();
+
 #if defined(_WIN32)
     return std::format("file:///{}", generic);
 #else
@@ -70,6 +75,7 @@ void configure_search_paths(
         add_search_path(file_manager, current_path);
         add_search_path(file_manager, current_path / "lang");
     }
+
     if(const auto source_path = path_from_file_uri(uri))
     {
         add_search_path(file_manager, source_path->parent_path());
@@ -139,7 +145,8 @@ static lsp_range range_of_token(
       .end = end};
 }
 
-static std::string format_range(const lsp_range& r)
+static std::string format_range(
+  const lsp_range& r)
 {
     return std::format(
       "{{\"start\":{{\"line\":{},\"character\":{}}},\"end\":{{\"line\":{},\"character\":{}}}}}",
@@ -149,7 +156,8 @@ static std::string format_range(const lsp_range& r)
       r.end.character);
 }
 
-std::vector<document_symbol> compute_document_symbols(const std::string& source)
+std::vector<document_symbol> compute_document_symbols(
+  const std::string& source)
 {
     std::vector<document_symbol> symbols;
     if(source.empty())
@@ -178,7 +186,9 @@ std::vector<document_symbol> compute_document_symbols(const std::string& source)
     auto process_node = [&](const slang::ast::expression* expr, auto& self) -> void
     {
         if(!expr)
+        {
             return;
+        }
 
         auto id = expr->get_id();
         if(id == slang::ast::node_identifier::translation_unit)
@@ -216,19 +226,19 @@ std::vector<document_symbol> compute_document_symbols(const std::string& source)
                 {
                     for(const auto* stmt: fe->get_body()->get_children())
                     {
-                        if(stmt && stmt->get_id() == slang::ast::node_identifier::variable_declaration_expression)
+                        if(stmt == nullptr
+                           || stmt->get_id() != slang::ast::node_identifier::variable_declaration_expression)
                         {
-                            const auto* vde = stmt->as_named_expression();
-                            if(vde)
-                            {
-                                sym.children.push_back(document_symbol{
-                                  .name = vde->get_name(),
-                                  .kind = symbol_kind::variable,
-                                  .range = range_of_token(vde->get_name_token(), source),
-                                  .selection_range = range_of_token(vde->get_name_token(), source),
-                                  .children = {}});
-                            }
+                            continue;
                         }
+
+                        const auto* vde = stmt->as_named_expression();
+                        sym.children.push_back(document_symbol{
+                          .name = vde->get_name(),
+                          .kind = symbol_kind::variable,
+                          .range = range_of_token(vde->get_name_token(), source),
+                          .selection_range = range_of_token(vde->get_name_token(), source),
+                          .children = {}});
                     }
                 }
 
@@ -247,7 +257,8 @@ std::vector<document_symbol> compute_document_symbols(const std::string& source)
 
             for(const auto* member: sde->get_children())
             {
-                if(member && member->is_named_expression())
+                if(member
+                   && member->is_named_expression())
                 {
                     const auto* ne = member->as_named_expression();
                     sym.children.push_back(document_symbol{
@@ -264,28 +275,22 @@ std::vector<document_symbol> compute_document_symbols(const std::string& source)
         else if(id == slang::ast::node_identifier::variable_declaration_expression)
         {
             const auto* vde = expr->as_named_expression();
-            if(vde)
-            {
-                symbols.push_back(document_symbol{
-                  .name = vde->get_name(),
-                  .kind = symbol_kind::variable,
-                  .range = range_of_token(vde->get_name_token(), source),
-                  .selection_range = range_of_token(vde->get_name_token(), source),
-                  .children = {}});
-            }
+            symbols.push_back(document_symbol{
+              .name = vde->get_name(),
+              .kind = symbol_kind::variable,
+              .range = range_of_token(vde->get_name_token(), source),
+              .selection_range = range_of_token(vde->get_name_token(), source),
+              .children = {}});
         }
         else if(id == slang::ast::node_identifier::constant_declaration_expression)
         {
             const auto* cde = expr->as_named_expression();
-            if(cde)
-            {
-                symbols.push_back(document_symbol{
-                  .name = cde->get_name(),
-                  .kind = symbol_kind::constant,
-                  .range = range_of_token(cde->get_name_token(), source),
-                  .selection_range = range_of_token(cde->get_name_token(), source),
-                  .children = {}});
-            }
+            symbols.push_back(document_symbol{
+              .name = cde->get_name(),
+              .kind = symbol_kind::constant,
+              .range = range_of_token(cde->get_name_token(), source),
+              .selection_range = range_of_token(cde->get_name_token(), source),
+              .children = {}});
         }
     };
 
@@ -293,7 +298,9 @@ std::vector<document_symbol> compute_document_symbols(const std::string& source)
     return symbols;
 }
 
-static void serialize_symbol(const document_symbol& sym, std::string& out)
+static void serialize_symbol(
+  const document_symbol& sym,
+  std::string& out)
 {
     out += std::format(
       "{{\"name\":\"{}\",\"kind\":{},\"range\":{{\"start\":{{\"line\":{},\"character\":{}}},\"end\":{{\"line\":{},\"character\":{}}}}},\"selectionRange\":{{\"start\":{{\"line\":{},\"character\":{}}},\"end\":{{\"line\":{},\"character\":{}}}}}",
@@ -314,7 +321,10 @@ static void serialize_symbol(const document_symbol& sym, std::string& out)
         for(std::size_t i = 0; i < sym.children.size(); ++i)
         {
             if(i > 0)
+            {
                 out += ",";
+            }
+
             serialize_symbol(sym.children[i], out);
         }
         out += "]";
@@ -322,13 +332,17 @@ static void serialize_symbol(const document_symbol& sym, std::string& out)
     out += "}";
 }
 
-std::string format_document_symbols_result(const std::vector<document_symbol>& symbols)
+std::string format_document_symbols_result(
+  const std::vector<document_symbol>& symbols)
 {
     std::string out = "[";
     for(std::size_t i = 0; i < symbols.size(); ++i)
     {
         if(i > 0)
+        {
             out += ",";
+        }
+
         serialize_symbol(symbols[i], out);
     }
     out += "]";
@@ -343,7 +357,9 @@ static const slang::token* find_token_at(
     for(const auto& tok: tokens)
     {
         if(tok.location.line == 0)
+        {
             continue;
+        }
 
         const auto range = range_of_token(tok, source);
 
@@ -354,6 +370,7 @@ static const slang::token* find_token_at(
             return &tok;
         }
     }
+
     return nullptr;
 }
 
@@ -379,7 +396,8 @@ std::optional<lsp_location> find_definition(
     }
 
     const auto* tok = find_token_at(stream.data(), source, pos);
-    if(!tok || tok->type != slang::token_type::identifier)
+    if(!tok
+       || tok->type != slang::token_type::identifier)
     {
         return std::nullopt;
     }
@@ -411,6 +429,7 @@ std::optional<lsp_location> find_definition(
             std::string module_source{
               std::istreambuf_iterator<char>(source_file),
               std::istreambuf_iterator<char>()};
+
             if(!module_source.empty())
             {
                 slang::token_stream module_stream;
@@ -455,21 +474,25 @@ std::optional<lsp_location> find_definition(
         std::optional<lsp_range> found_range;
         auto search_decl = [&](const slang::ast::expression* expr, auto& self) -> void
         {
-            if(!expr || found_range.has_value())
+            if(!expr
+               || found_range.has_value())
+            {
                 return;
+            }
 
             auto id = expr->get_id();
             if(id == slang::ast::node_identifier::function_expression)
             {
                 const auto* fe = static_cast<const slang::ast::function_expression*>(expr);
                 const auto* proto = fe->get_prototype();
-                if(proto)
+                if(proto != nullptr)
                 {
                     if(proto->get_name() == target_name)
                     {
                         found_range = range_of_token(proto->get_name_token(), source);
                         return;
                     }
+
                     for(const auto& arg: proto->get_args())
                     {
                         const auto& arg_tok = std::get<0>(arg);
@@ -489,6 +512,7 @@ std::optional<lsp_location> find_definition(
                     found_range = range_of_token(sde->get_name_token(), source);
                     return;
                 }
+
                 for(const auto* member: sde->get_children())
                 {
                     if(member && member->is_named_expression())
@@ -528,7 +552,10 @@ std::optional<lsp_location> find_definition(
 
     // Search imported/external .sl source files when compiled modules have sources available.
     slang::file_manager file_manager;
-    configure_search_paths(file_manager, uri, searchPaths);
+    configure_search_paths(
+      file_manager,
+      uri,
+      searchPaths);
 
     if(root)
     {
@@ -581,6 +608,7 @@ std::optional<lsp_location> find_definition(
             {
                 return std::nullopt;
             }
+
             std::string file_source{
               std::istreambuf_iterator<char>(sl_file),
               std::istreambuf_iterator<char>()};
@@ -610,7 +638,8 @@ std::optional<lsp_location> find_definition(
             std::optional<lsp_range> found;
             auto search = [&](const ast::expression* expr, auto& self) -> void
             {
-                if(!expr || found.has_value())
+                if(!expr
+                   || found.has_value())
                 {
                     return;
                 }
@@ -622,7 +651,8 @@ std::optional<lsp_location> find_definition(
                     {
                         const auto* fe = static_cast<const ast::function_expression*>(expr);
                         const auto* proto = fe->get_prototype();
-                        if(proto && proto->get_name() == sym_name)
+                        if(proto
+                           && proto->get_name() == sym_name)
                         {
                             found = range_of_token(proto->get_name_token(), file_source);
                             return;
@@ -641,7 +671,7 @@ std::optional<lsp_location> find_definition(
                             || id == ast::node_identifier::constant_declaration_expression)
                     {
                         const auto* ne = expr->as_named_expression();
-                        if(ne && ne->get_name() == sym_name)
+                        if(ne->get_name() == sym_name)
                         {
                             found = range_of_token(ne->get_name_token(), file_source);
                             return;
@@ -655,7 +685,7 @@ std::optional<lsp_location> find_definition(
                     {
                         for(const auto* member: sde->get_children())
                         {
-                            if(member && member->is_named_expression())
+                            if(member->is_named_expression())
                             {
                                 const auto* ne = member->as_named_expression();
                                 if(ne->get_name() == sym_name)
@@ -675,22 +705,26 @@ std::optional<lsp_location> find_definition(
             };
 
             search(mod_root.get(), search);
+
             if(found.has_value())
             {
                 return lsp_location{
                   .uri = file_uri_from_path(*sl_path),
                   .range = *found};
             }
+
             return std::nullopt;
         };
 
         // Helper to find expression at cursor (descending into access_expression).
         auto token_matches = [pos, &source](const slang::token& t) -> bool
         {
-            if(t.s.empty() || t.location.line == 0)
+            if(t.s.empty()
+               || t.location.line == 0)
             {
                 return false;
             }
+
             const auto range = range_of_token(t, source);
             return range.start.line == pos.line
                    && range.start.character <= pos.character
@@ -703,6 +737,7 @@ std::optional<lsp_location> find_definition(
             {
                 return nullptr;
             }
+
             if(expr->is_call_expression())
             {
                 const auto* call = static_cast<const ast::call_expression*>(expr);
@@ -710,6 +745,7 @@ std::optional<lsp_location> find_definition(
                 {
                     return expr;
                 }
+
                 const std::string qualified_name = call->get_qualified_callee_name();
                 if(qualified_name == target_name
                    || qualified_name.ends_with(std::format("::{}", target_name)))
@@ -721,6 +757,7 @@ std::optional<lsp_location> find_definition(
                     }
                 }
             }
+
             if(expr->get_id() == ast::node_identifier::access_expression)
             {
                 const auto* access = expr->as_access_expression();
@@ -728,6 +765,7 @@ std::optional<lsp_location> find_definition(
                 {
                     return found;
                 }
+
                 const auto* rhs = access->get_right_expression();
                 if(rhs && rhs->is_named_expression()
                    && token_matches(rhs->as_named_expression()->get_name_token()))
@@ -735,14 +773,16 @@ std::optional<lsp_location> find_definition(
                     return expr;
                 }
             }
+
             if(expr->is_named_expression())
             {
                 const auto* ne = expr->as_named_expression();
-                if(ne && token_matches(ne->get_name_token()))
+                if(token_matches(ne->get_name_token()))
                 {
                     return expr;
                 }
             }
+
             for(const auto* child: expr->get_children())
             {
                 if(const auto* found = self(child, self))
@@ -750,6 +790,7 @@ std::optional<lsp_location> find_definition(
                     return found;
                 }
             }
+
             return nullptr;
         };
 
@@ -760,6 +801,7 @@ std::optional<lsp_location> find_definition(
                 const auto* call = static_cast<const ast::call_expression*>(target_expr);
                 const std::string qualified_name = call->get_qualified_callee_name();
                 const auto sep = qualified_name.rfind("::");
+
                 if(sep != std::string::npos)
                 {
                     const std::string mod_name = qualified_name.substr(0, sep);
@@ -775,30 +817,37 @@ std::optional<lsp_location> find_definition(
             {
                 const auto* access = target_expr->as_access_expression();
                 const auto* rhs = access->get_right_expression();
-                if(rhs && rhs->is_named_expression() && access->get_left_expression())
+                if(rhs
+                   && rhs->is_named_expression()
+                   && access->get_left_expression())
                 {
                     const std::string field_name = rhs->as_named_expression()->get_name();
                     if(access->get_left_expression()->is_named_expression())
                     {
                         const auto* lhs = access->get_left_expression()->as_named_expression();
-                        if(lhs)
+
+                        if(auto loc = search_module_source(
+                             lhs->get_name(),
+                             field_name,
+                             {}))
                         {
-                            if(auto loc = search_module_source(lhs->get_name(), field_name, {}))
-                            {
-                                return loc;
-                            }
+                            return loc;
                         }
                     }
                     if(const auto lhs_type = type_context.get_expression_type(*access->get_left_expression()))
                     {
                         if(const auto* si = type_context.get_struct_info(*lhs_type))
                         {
-                            if(si->qualified_name.has_value() && si->qualified_name->contains("::"))
+                            if(si->qualified_name.has_value()
+                               && si->qualified_name->contains("::"))
                             {
                                 const auto sep = si->qualified_name->rfind("::");
                                 const std::string mod_name = si->qualified_name->substr(0, sep);
                                 const std::string struct_name = si->qualified_name->substr(sep + 2);
-                                if(auto loc = search_module_source(mod_name, field_name, struct_name))
+                                if(auto loc = search_module_source(
+                                     mod_name,
+                                     field_name,
+                                     struct_name))
                                 {
                                     return loc;
                                 }
@@ -814,9 +863,13 @@ std::optional<lsp_location> find_definition(
                 if(sym != environment.symbol_table.end())
                 {
                     const auto mod = environment.symbol_table.find(sym->second.declaring_module);
-                    if(mod != environment.symbol_table.end() && !mod->second.qualified_name.empty())
+                    if(mod != environment.symbol_table.end()
+                       && !mod->second.qualified_name.empty())
                     {
-                        if(auto loc = search_module_source(mod->second.qualified_name, sym->second.name, {}))
+                        if(auto loc = search_module_source(
+                             mod->second.qualified_name,
+                             sym->second.name,
+                             {}))
                         {
                             return loc;
                         }
@@ -857,7 +910,10 @@ std::optional<lsp_location> find_definition(
                 {
                     const std::string mod_name = candidate.substr(0, sep);
                     const std::string type_name = candidate.substr(sep + 2);
-                    if(auto loc = search_module_source(mod_name, type_name, {}))
+                    if(auto loc = search_module_source(
+                         mod_name,
+                         type_name,
+                         {}))
                     {
                         return loc;
                     }
@@ -869,7 +925,8 @@ std::optional<lsp_location> find_definition(
     return std::nullopt;
 }
 
-std::string format_definition_result(const std::optional<lsp_location>& loc)
+std::string format_definition_result(
+  const std::optional<lsp_location>& loc)
 {
     if(!loc.has_value())
     {
@@ -905,7 +962,8 @@ std::vector<lsp_location> find_references(
     }
 
     const auto* target_tok = find_token_at(stream.data(), source, pos);
-    if(!target_tok || target_tok->type != slang::token_type::identifier)
+    if(!target_tok
+       || target_tok->type != slang::token_type::identifier)
     {
         return result;
     }
@@ -916,7 +974,8 @@ std::vector<lsp_location> find_references(
 
     for(const auto& tok: stream.data())
     {
-        if(tok.type == slang::token_type::identifier && tok.s == target_name)
+        if(tok.type == slang::token_type::identifier
+           && tok.s == target_name)
         {
             auto range = range_of_token(tok, source);
             if(!include_declaration && def_loc.has_value())
@@ -943,7 +1002,10 @@ std::string format_references_result(const std::vector<lsp_location>& locations)
     for(std::size_t i = 0; i < locations.size(); ++i)
     {
         if(i > 0)
+        {
             out += ",";
+        }
+
         const auto& loc = locations[i];
         out += std::format(
           "{{\"uri\":\"{}\",\"range\":{}}}",

@@ -537,8 +537,7 @@ const ast::expression* find_expression_at(
     if(expr->is_named_expression())
     {
         const auto* named = expr->as_named_expression();
-        if(named
-           && token_position_matches(
+        if(token_position_matches(
              named->get_name_token(),
              source,
              pos))
@@ -571,7 +570,7 @@ const ast::expression* find_expression_at(
         if(rhs && rhs->is_named_expression())
         {
             const auto* named = rhs->as_named_expression();
-            if(named && token_position_matches(named->get_name_token(), source, pos))
+            if(token_position_matches(named->get_name_token(), source, pos))
             {
                 return expr;
             }
@@ -657,7 +656,7 @@ const ast::expression* find_constant_in_ast(
     if(expr->get_id() == ast::node_identifier::constant_declaration_expression)
     {
         const auto* named = expr->as_named_expression();
-        if(named && named->get_name() == name)
+        if(named->get_name() == name)
         {
             return expr;
         }
@@ -681,7 +680,7 @@ const ast::expression* find_constant_in_ast(
 struct module_analysis
 {
     explicit module_analysis(std::string uri_)
-      : uri{std::move(uri_)}
+    : uri{std::move(uri_)}
     , types{diag, uri}
     {
     }
@@ -1405,9 +1404,9 @@ std::optional<hover_item> find_hover_info(
                     {
                         item.detail = item.detail.empty()
                                         ? std::format(
-                                          "{} = {}",
-                                          const_::to_string(const_info->type),
-                                          *formatted)
+                                            "{} = {}",
+                                            const_::to_string(const_info->type),
+                                            *formatted)
                                         : item.detail + std::format(" = {}", *formatted);
                     }
                 }
