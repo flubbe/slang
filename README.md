@@ -15,7 +15,7 @@ provides these commands:
 - `slang disasm`: Disassemble a module and print the bytecode.
 - `slang fmt`: Format individial source files (`*.sl`), or recursively format all source files in a directory.
 - `slang run`: Run the main function from a compiled file.
-- `slang lsp`: Run the language server (used by the VS Code extension, not meant to be started manually).
+- `slang lsp`: Run the language server (`slang lsp --server`; used by the VS Code extension, not meant to be started manually).
 
 For example:
 
