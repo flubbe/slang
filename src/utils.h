@@ -48,6 +48,14 @@ inline bool is_alnum(
     return is_alpha(c) || is_digit(c);
 }
 
+/** Returns if the given character is valid in an identifier, i.e., a-z, A-Z, 0-9 or `_`. */
+[[nodiscard]]
+inline bool is_ident_char(
+  char c)
+{
+    return c == '_' || is_alnum(c);
+}
+
 /**
  * Split a string at a delimiter.
  *

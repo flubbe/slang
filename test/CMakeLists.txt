@@ -34,6 +34,7 @@ add_library(slang_test_frontend_core STATIC
     ../src/compiler/codegen/codegen.cpp
     ../src/compiler/collect.cpp
     ../src/compiler/constant.cpp
+    ../src/compiler/diagnostics.cpp
     ../src/compiler/format_util.cpp
     ../src/compiler/lexer.cpp
     ../src/compiler/loader.cpp
@@ -79,11 +80,21 @@ slang_is_jit_supported(JIT_SUPPORTED)
 # Unit tests
 #
 
+add_subdirectory(lsp)
+
 add_gtest_executable(test_package
     test_package.cpp
     ../src/package.cpp
     ../src/utils.cpp
 )
+
+add_gtest_executable(test_diagnostics diagnostics/test_diagnostics.cpp)
+target_link_libraries(test_diagnostics PRIVATE slang_test_frontend_core)
+
+add_gtest_executable(test_constant_diagnostics
+    diagnostics/test_constant_diagnostics.cpp
+)
+target_link_libraries(test_constant_diagnostics PRIVATE slang_test_frontend_core)
 
 add_gtest_executable(test_lexer
     test_lexer.cpp
@@ -107,7 +118,7 @@ add_gtest_executable(test_codegen
     ../src/compiler/typing.cpp
     ../src/utils.cpp
 )
-target_link_libraries(test_codegen PRIVATE slang_shared_core Microsoft.GSL::GSL)
+target_link_libraries(test_codegen PRIVATE slang_test_frontend_core Microsoft.GSL::GSL)
 
 add_gtest_executable(test_compile_ir test_compile_ir.cpp ../src/compiler/cfg/verify.cpp)
 target_link_libraries(test_compile_ir PRIVATE slang_test_frontend_core)
@@ -178,8 +189,17 @@ set_tests_properties(interpreter PROPERTIES FIXTURES_REQUIRED output)
 
 add_gtest_executable(test_vector test_vector.cpp)
 
+add_gtest_executable(test_builtins
+    macros/test_builtins.cpp
+    ../src/compiler/diagnostics.cpp
+    ../src/compiler/format_util.cpp
+    ../src/compiler/typing.cpp
+    ../src/shared/location.cpp
+)
+
 if(APPLE AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$")
     add_gtest_executable(test_jit_apple_aarch64
+        test_jit_apple_aarch64.cpp
         ../src/archives/file.cpp
         ../src/interpreter/gc.cpp
         ../src/jit/cfg.cpp
@@ -189,7 +209,6 @@ if(APPLE AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$")
         ../src/shared/module.cpp
         ../src/shared/opcodes.cpp
         ../src/filemanager.cpp
-        test_jit_apple_aarch64.cpp
     )
     target_link_libraries(test_jit_apple_aarch64 PRIVATE slang_shared_core Microsoft.GSL::GSL)
     set_tests_properties(jit_apple_aarch64
@@ -200,6 +219,7 @@ endif()
 
 if(UNIX AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
     add_gtest_executable(test_jit_x86_64_sysv
+        test_jit_x86_64_sysv.cpp
         ../src/archives/file.cpp
         ../src/interpreter/gc.cpp
         ../src/jit/cfg.cpp
@@ -209,7 +229,6 @@ if(UNIX AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
         ../src/shared/module.cpp
         ../src/shared/opcodes.cpp
         ../src/filemanager.cpp
-        test_jit_x86_64_sysv.cpp
     )
     target_link_libraries(test_jit_x86_64_sysv PRIVATE slang_shared_core Microsoft.GSL::GSL)
     set_tests_properties(jit_x86_64_sysv
@@ -285,12 +304,47 @@ add_jit_compile_test("slang cast" TRUE test/test_cast)
 add_compile_exec_fail_test("slang cast fail" TRUE test/test_cast_fail)
 
 add_compile_fail_test("slang const assign fail" FALSE test/test_const_assign_fail)
+add_compile_fail_test("slang const eval fail" FALSE test/test_const_eval_fail)
 
 add_compile_exec_test("slang const export" TRUE test/test_const_export)
 add_jit_compile_test("slang const export" TRUE test/test_const_export)
 
 add_compile_exec_test("slang const import" TRUE test/test_const_import)
 add_jit_compile_test("slang const import" TRUE test/test_const_import)
+
+add_compile_fail_test("slang const type fail" FALSE test/test_const_type_fail)
+
+add_my_test("slang type typo suggest" slang compile test/fail/test_type_typo_fail)
+set_tests_properties("slang type typo suggest"
+    PROPERTIES
+    WILL_FAIL TRUE
+    FAIL_REGULAR_EXPRESSION "did you mean `custom_type`")
+
+add_my_test(
+    "slang type import typo suggest" slang compile test/fail/test_type_import_typo_fail)
+set_tests_properties("slang type import typo suggest"
+    PROPERTIES
+    WILL_FAIL TRUE
+    FIXTURES_REQUIRED needs_std
+    FAIL_REGULAR_EXPRESSION "did you mean `std::result`")
+
+add_my_test("slang func typo suggest" slang compile test/fail/test_func_typo_fail)
+set_tests_properties("slang func typo suggest"
+    PROPERTIES
+    WILL_FAIL TRUE
+    FAIL_REGULAR_EXPRESSION "did you mean `std::println`")
+
+add_my_test("slang redef suggest" slang compile test/fail/test_redef_fail)
+set_tests_properties("slang redef suggest"
+    PROPERTIES
+    WILL_FAIL TRUE
+    FAIL_REGULAR_EXPRESSION "rename one of the declarations")
+
+add_my_test("slang array init mismatch suggest" slang compile test/fail/test_array_init_mismatch)
+set_tests_properties("slang array init mismatch suggest"
+    PROPERTIES
+    WILL_FAIL TRUE
+    FAIL_REGULAR_EXPRESSION "all elements of an array initializer must have the same type")
 
 add_compile_exec_test("slang conversions" TRUE test/test_conversions)
 add_jit_compile_test("slang conversions" TRUE test/test_conversions)
@@ -336,6 +390,13 @@ add_compile_fail_test("slang macros fail 12" FALSE test/macros/test_fail12)
 add_compile_fail_test("slang macros format fail 1" TRUE test/macros/test_format_fail1)
 add_compile_fail_test("slang macros format fail 2" TRUE test/macros/test_format_fail2)
 add_compile_fail_test("slang macros format fail 3" TRUE test/macros/test_format_fail3)
+
+add_my_test("slang macros format spec d suggest" slang compile test/macros/test_format_spec_d)
+set_tests_properties("slang macros format spec d suggest"
+    PROPERTIES
+    WILL_FAIL TRUE
+    FIXTURES_REQUIRED needs_std
+    FAIL_REGULAR_EXPRESSION "the 'd' specifier expects an integer")
 
 add_compile_exec_test("slang macro import" TRUE test/macros/test_import --search-path test/macros)
 set_property(
@@ -411,6 +472,8 @@ add_jit_compile_test("slang strings" TRUE test/test_strings)
 
 add_compile_exec_test("slang structs" TRUE test/test_structs)
 add_jit_compile_test("slang structs" TRUE test/test_structs)
+
+add_compile_fail_test("slang struct init fail" FALSE test/test_struct_init_fail)
 
 add_compile_exec_test("slang struct import" TRUE test/test_struct_import)
 add_jit_compile_test("slang struct import" TRUE test/test_struct_import)
@@ -546,6 +609,16 @@ set_tests_properties("native_integration" PROPERTIES
     FIXTURES_REQUIRED native_integration
 )
 
+# Test the C‑bindings native‑integration example when C bindings are enabled
+if(SLANG_BUILD_C_BINDINGS)
+    add_test(NAME "native_integration (C bindings)" COMMAND ${CMAKE_BINARY_DIR}/examples/bindings/c/native_integration_c)
+    set_tests_properties("native_integration (C bindings)" PROPERTIES
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/..
+        FIXTURES_REQUIRED native_integration
+    )
+endif()
+
+
 #
 # Formatter CLI end-to-end test
 #
@@ -569,5 +642,36 @@ set_tests_properties("check formatting (examples)" PROPERTIES WORKING_DIRECTORY 
 add_test(NAME "check formatting (src)" COMMAND ${CMAKE_BINARY_DIR}/slang fmt --check src)
 set_tests_properties("check formatting (src)" PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/..)
 
-add_test(NAME "check formatting (test)" COMMAND ${CMAKE_BINARY_DIR}/slang fmt --check test)
+file(GLOB_RECURSE TEST_FILES CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/../test/*.sl"
+)
+
+# Exclude tests that are expected to fail parsing/formatting.
+list(FILTER TEST_FILES EXCLUDE REGEX "/test/fail/")
+
+add_test(
+    NAME "check formatting (test)"
+    COMMAND slang fmt --check ${TEST_FILES}
+)
+
+# -----------------------------------------------------------------------
+#  LSP integration tests (Python)
+# -----------------------------------------------------------------------
+
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+
+add_test(
+    NAME lsp_hover_e2e
+    COMMAND
+    ${CMAKE_COMMAND} -E env
+    "SLANG_EXE_PATH=$<TARGET_FILE:slang>"
+    ${Python3_EXECUTABLE} -m pytest -q
+    ${CMAKE_CURRENT_SOURCE_DIR}/lsp
+)
+set_tests_properties(
+    lsp_hover_e2e
+    PROPERTIES
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/..
+    TIMEOUT 30
+)
 set_tests_properties("check formatting (test)" PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/..)

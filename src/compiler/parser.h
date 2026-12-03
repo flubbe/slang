@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "ast/ast.h"
+#include "compiler/errors.h"
 #include "shared/token_stream.h"
 
 namespace slang
@@ -25,36 +26,45 @@ namespace slang
 
 /**
  * An error during parsing.
+ *
+ * Carries the source location and (when thrown from a token) the offending
+ * text so the diagnostics can render a precise snippet.
  */
-struct parser_error : public std::runtime_error
+struct parser_error : public slang::source_error
 {
-    using std::runtime_error::runtime_error;
+    using slang::source_error::source_error;
 
     /**
-     * Construct a syntax_error.
+     * Construct a parser_error from the offending token.
      *
      * @param tok The token where the error occured.
      * @param message The error message.
      */
     parser_error(
       const token& tok,
-      const std::string& message);
+      const std::string& message)
+    : source_error{tok.location, message, tok.s}
+    {
+    }
 };
 
 /** A syntax error. */
-struct syntax_error : public std::runtime_error
+struct syntax_error : public slang::source_error
 {
-    using std::runtime_error::runtime_error;
+    using slang::source_error::source_error;
 
     /**
-     * Construct a syntax_error.
+     * Construct a syntax_error from the offending token.
      *
      * @param tok The token where the error occured.
      * @param message The error message.
      */
     syntax_error(
       const token& tok,
-      const std::string& message);
+      const std::string& message)
+    : source_error{tok.location, message, tok.s}
+    {
+    }
 };
 
 /** Operator associativity. */
@@ -62,6 +72,46 @@ enum class associativity : std::uint8_t
 {
     left_to_right,
     right_to_left
+};
+
+/**
+ * Name for incomplete member accesses parsed in completion mode.
+ * Only produced by the parser when a completion hint is set.
+ */
+inline constexpr std::string_view incomplete_member_name = "<incomplete member>";
+
+/**
+ * Completion hint for LSP-driven parsing.
+ *
+ * When enabled, the parser tolerates an incomplete member access at the
+ * cursor: `expr.` followed by a non-identifier token parses to a member
+ * access whose right-hand side is a variable reference named
+ * `incomplete_member_name`. An identifier token spanning the cursor is
+ * replaced by the same reserved name, so the access being completed can
+ * be found in the AST without patching the source text.
+ */
+struct completion_hint
+{
+    /** Whether completion mode is enabled. */
+    bool enabled{false};
+
+    /** Cursor location for incomplete member accesses. */
+    source_location cursor{1, 1};
+
+    /**
+     * Check whether a token spans the completion cursor. The cursor may
+     * sit anywhere inside the token, including directly after its last
+     * character (the position while typing an identifier).
+     *
+     * @param tok The token to check.
+     * @return Returns true if the token spans the cursor.
+     */
+    bool spans_cursor(const token& tok) const
+    {
+        return tok.location.line == cursor.line
+               && cursor.col >= tok.location.col
+               && cursor.col <= tok.location.col + tok.s.size();
+    }
 };
 
 /**
@@ -83,12 +133,6 @@ protected:
     /** Token buffer. */
     std::optional<token> current_token{std::nullopt};
 
-    /** Parser-owned token used as lookahead after the input is exhausted. */
-    inline static const token end_of_input_token{
-      "<end-of-input>",
-      {1, 1},
-      token_type::end_of_input};
-
     /** Whether we are parsing a native function declaration. Enables untyped array parsing. */
     bool parsing_native{false};
 
@@ -98,6 +142,9 @@ protected:
         token,
         std::function<void(void)>>>
       directive_stack{};
+
+    /** Completion hint, see `completion_hint`. Disabled by default. */
+    completion_hint completion{};
 
     /** Find the closing delimiter matching a source-stream delimiter. */
     std::optional<std::size_t> find_matching_delimiter(
@@ -114,13 +161,13 @@ protected:
      * Get the next token and store it in the token buffer `current_token`.
      *
      * At the end of the stream, stores and returns the parser-owned
-     * `end_of_input` token. This gives parsing routines a stable lookahead
+     * EOF token. This gives parsing routines a stable lookahead
      * token without adding an EOF token to the source token stream.
      *
      * @return Returns the read token, or the end-of-input token.
      * @throws A `parser_error` if no token stream is set.
      */
-    std::optional<token> get_next_token()
+    token get_next_token()
     {
         if(!tokens.has_value())
         {
@@ -128,17 +175,28 @@ protected:
               "No token stream set for parsing."};
         }
 
-        if(token_index >= tokens->size())
+        if(tokens->empty()
+           || tokens->back().type != token_type::eof)
         {
-            current_token = end_of_input_token;
-            current_token->location = tokens->empty()
-                                        ? source_location{1, 1}
-                                        : tokens->back().location;
-            return current_token;
+            throw parser_error{
+              "Token stream does not end with EOF."};
         }
 
-        current_token = (*tokens)[token_index++];
-        return current_token;
+        if(token_index < tokens->size())
+        {
+            current_token = (*tokens)[token_index++];
+
+            if(current_token->type == token_type::eof)
+            {
+                --token_index;
+            }
+        }
+        else
+        {
+            current_token = tokens->back();
+        }
+
+        return *current_token;
     }
 
     /**
@@ -361,9 +419,11 @@ public:
      * Parse tokens from a token stream into an abstract syntax tree.
      *
      * @param tokens The token stream to parse.
+     * @param hint Optional completion hint enabling completion-mode parsing.
      */
     void parse(
-      token_stream tokens);
+      token_stream tokens,
+      const completion_hint& hint = completion_hint{});
 
     /** Get the AST. */
     std::shared_ptr<

@@ -4,12 +4,13 @@
  * the parser. generates an AST from the lexer output.
  *
  * \author Felix Lubbe
- * \copyright Copyright (c) 2025
+ * \copyright Copyright (c) 2026
  * \license Distributed under the MIT software license (see accompanying LICENSE.txt).
  */
 
 #include <set>
 
+#include "compiler/diagnostics.h"
 #include "shared/type_utils.h"
 #include "parser.h"
 
@@ -17,6 +18,7 @@
 //       and there are checks for validation.
 // NOLINTBEGIN(bugprone-unchecked-optional-access)
 
+namespace diag = slang::compiler::diagnostics;
 namespace ty = slang::typing;
 
 namespace slang
@@ -48,6 +50,23 @@ static bool is_keyword(const std::string& s)
 }
 
 /**
+ * Check whether a token cannot continue an expression. When such a token
+ * follows a member access operator, the access is incomplete.
+ *
+ * @param tok The token to check.
+ * @return Returns true if the token ends an expression.
+ */
+static bool ends_expression(const token& tok)
+{
+    return tok.type == token_type::eof
+           || tok.s == ";"
+           || tok.s == "}"
+           || tok.s == ")"
+           || tok.s == ","
+           || tok.s == "]";
+}
+
+/**
  * Check whether a name can be used as an identifier and throw a syntax_error
  * if this is not the case.
  *
@@ -63,8 +82,9 @@ static void validate_identifier_name(const token& tok)
         throw syntax_error(
           tok,
           std::format(
-            "Expected <identifier>, got '{}'.",
-            tok.s));
+            "Expected <identifier>, got {}.",
+            tok.describe()))
+          .with_label("expected identifier");
     }
 
     if(is_keyword(tok.s))
@@ -73,7 +93,8 @@ static void validate_identifier_name(const token& tok)
           tok,
           std::format(
             "Expected <identifier>, got keyword '{}'.",
-            tok.s));
+            tok.s))
+          .with_label("keyword used as identifier");
     }
 }
 
@@ -90,8 +111,9 @@ static void validate_base_type(const token& tok)
         throw syntax_error(
           tok,
           std::format(
-            "Expected <type>, got '{}'.",
-            tok.s));
+            "Expected <type>, got {}.",
+            tok.describe()))
+          .with_label("expected type");
     }
 
     // check built-in types.
@@ -103,38 +125,23 @@ static void validate_base_type(const token& tok)
     // check for keywords.
     if(is_keyword(tok.s))
     {
-        throw syntax_error(
-          tok,
-          std::format(
-            "Expected <type>, got keyword '{}'.",
-            tok.s));
+        auto err = syntax_error(
+                     tok,
+                     std::format(
+                       "Expected <type>, got keyword '{}'.",
+                       tok.s))
+                     .with_label("keyword used as type");
+
+        static const std::vector<std::string> builtin_types = {
+          "i8", "i16", "i32", "i64", "f32", "f64", "str", "void"};
+
+        if(auto hint = diag::find_closest_match(tok.s, builtin_types))
+        {
+            err.did_you_mean = *hint;
+        }
+
+        throw err;
     }
-}
-
-/*
- * Exceptions.
- */
-
-syntax_error::syntax_error(
-  const token& tok,
-  const std::string& message)
-: std::runtime_error{
-    std::format(
-      "{}: {}",
-      to_string(tok.location),
-      message)}
-{
-}
-
-parser_error::parser_error(
-  const token& tok,
-  const std::string& message)
-: std::runtime_error{
-    std::format(
-      "{}: {}",
-      to_string(tok.location),
-      message)}
-{
 }
 
 /*
@@ -223,7 +230,10 @@ std::unique_ptr<ast::expression> parser::parse_top_level_statement()
 
     if(current_token->s == "let")
     {
-        return parse_variable();
+        throw syntax_error(
+          *current_token,
+          "Local variable declarations are not allowed at the top level. Use 'const' for module-level constants, or declare variables inside a function body.")
+          .with_label("not allowed at top level");
     }
 
     if(current_token->s == "const")
@@ -241,11 +251,22 @@ std::unique_ptr<ast::expression> parser::parse_top_level_statement()
         return parse_macro();
     }
 
-    throw syntax_error(
-      *current_token,
-      std::format(
-        "Unexpected token '{}'",
-        current_token->s));
+    auto err = syntax_error(
+                 *current_token,
+                 std::format(
+                   "Unexpected token '{}'",
+                   current_token->s))
+                 .with_label("unexpected token");
+
+    static const std::vector<std::string> top_level_keywords = {
+      "import", "struct", "const", "fn", "macro"};
+
+    if(auto hint = diag::find_closest_match(current_token->s, top_level_keywords))
+    {
+        err.did_you_mean = *hint;
+    }
+
+    throw err;
 }
 
 // import ::= 'import' path_expr ';'
@@ -263,15 +284,15 @@ std::unique_ptr<ast::import_statement> parser::parse_import()
             throw syntax_error(
               *current_token,
               std::format(
-                "Expected <identifier>, got '{}'.",
-                current_token->s));
+                "Expected <identifier>, got {}.",
+                current_token->describe()));
         }
         import_path.emplace_back(*current_token);
 
         token last_token = *current_token;    // store token for error reporting
         get_next_token();
 
-        if(current_token->type == token_type::end_of_input)
+        if(current_token->type == token_type::eof)
         {
             throw syntax_error(
               last_token,
@@ -292,8 +313,8 @@ std::unique_ptr<ast::import_statement> parser::parse_import()
         throw syntax_error(
           last_token,
           std::format(
-            "Expected ';', got '{}'.",
-            last_token.s));
+            "Expected ';', got {}.",
+            last_token.describe()));
     }
 
     return std::make_unique<ast::import_statement>(
@@ -322,8 +343,8 @@ std::unique_ptr<ast::prototype_ast> parser::parse_prototype()
         throw syntax_error(
           *current_token,
           std::format(
-            "Expected '(', got '{}'.",
-            current_token->s));
+            "Expected '(', got {}.",
+            current_token->describe()));
     }
 
     get_next_token();
@@ -349,8 +370,8 @@ std::unique_ptr<ast::prototype_ast> parser::parse_prototype()
             throw syntax_error(
               *current_token,
               std::format(
-                "Expected ':', got '{}'.",
-                current_token->s));
+                "Expected ':', got {}.",
+                current_token->describe()));
         }
 
         get_next_token();
@@ -374,8 +395,8 @@ std::unique_ptr<ast::prototype_ast> parser::parse_prototype()
         throw syntax_error(
           *current_token,
           std::format(
-            "Expected ')', got '{}'.",
-            current_token->s));
+            "Expected ')', got {}.",
+            current_token->describe()));
     }
     get_next_token();    // skip ')'
 
@@ -384,8 +405,8 @@ std::unique_ptr<ast::prototype_ast> parser::parse_prototype()
         throw syntax_error(
           *current_token,
           std::format(
-            "Expected '->', got '{}'.",
-            current_token->s));
+            "Expected '->', got {}.",
+            current_token->describe()));
     }
     get_next_token();    // skip '->'
 
@@ -403,9 +424,13 @@ std::unique_ptr<ast::function_expression> parser::parse_definition()
 {
     source_location loc = current_token->location;
     std::unique_ptr<ast::prototype_ast> proto = parse_prototype();
-    if(current_token->type == token_type::end_of_input)
+    if(current_token->type == token_type::eof)
     {
-        throw syntax_error("Unexpected end of file.");
+        throw syntax_error(
+          current_token->location,
+          "expected function body; found EOF.")
+          .with_label("expected function body")
+          .with_help("expected a body surrounded by '{' and '}' or a ';' for a declaration");
     }
 
     // check if we have a function body.
@@ -445,8 +470,8 @@ std::unique_ptr<ast::variable_declaration_expression> parser::parse_variable()
         throw syntax_error(
           *current_token,
           std::format(
-            "Expected ': <identifier>', got '{}'.",
-            current_token->s));
+            "Expected ': <identifier>', got {}.",
+            current_token->describe()));
     }
 
     get_next_token();
@@ -456,8 +481,8 @@ std::unique_ptr<ast::variable_declaration_expression> parser::parse_variable()
         throw syntax_error(
           *current_token,
           std::format(
-            "Expected '<identifier>' or '[<identifier>; <length>]', got '{}'.",
-            current_token->s));
+            "Expected '<identifier>', got {}.",
+            current_token->describe()));
     }
 
     auto type = parse_type();
@@ -480,8 +505,8 @@ std::unique_ptr<ast::variable_declaration_expression> parser::parse_variable()
             throw syntax_error(
               *current_token,
               std::format(
-                "Expected ';', got '{}'.",
-                current_token->s));
+                "Expected ';', got {}.",
+                current_token->describe()));
         }
 
         return std::make_unique<ast::variable_declaration_expression>(
@@ -494,8 +519,8 @@ std::unique_ptr<ast::variable_declaration_expression> parser::parse_variable()
     throw syntax_error(
       *current_token,
       std::format(
-        "Expected '=', got '{}'.",
-        current_token->s));
+        "Expected '=', got {}.",
+        current_token->describe()));
 }
 
 // const_def ::= 'const' identifier ':' identifier '=' literal_expression
@@ -519,8 +544,8 @@ std::unique_ptr<ast::constant_declaration_expression> parser::parse_const()
         throw syntax_error(
           *current_token,
           std::format(
-            "Expected ': <identifier>', got '{}'.",
-            current_token->s));
+            "Expected ': <identifier>', got {}.",
+            current_token->describe()));
     }
 
     get_next_token();
@@ -529,8 +554,8 @@ std::unique_ptr<ast::constant_declaration_expression> parser::parse_const()
         throw syntax_error(
           *current_token,
           std::format(
-            "Expected '<identifier>', got '{}'.",
-            current_token->s));
+            "Expected '<identifier>', got {}.",
+            current_token->describe()));
     }
 
     auto type = parse_type();
@@ -539,8 +564,8 @@ std::unique_ptr<ast::constant_declaration_expression> parser::parse_const()
         throw syntax_error(
           *current_token,
           std::format(
-            "Expected '=' for constant initialization, got '{}'.",
-            current_token->s));
+            "Expected '=' for constant initialization, got {}.",
+            current_token->describe()));
     }
 
     get_next_token();    // skip '='.
@@ -551,8 +576,8 @@ std::unique_ptr<ast::constant_declaration_expression> parser::parse_const()
         throw syntax_error(
           *current_token,
           std::format(
-            "Expected ';', got '{}'.",
-            current_token->s));
+            "Expected ';', got {}.",
+            current_token->describe()));
     }
 
     return std::make_unique<ast::constant_declaration_expression>(
@@ -573,8 +598,8 @@ std::unique_ptr<ast::type_expression> parser::parse_type(
         throw syntax_error(
           *current_token,
           std::format(
-            "Expected '<identifier>', got '{}'.",
-            current_token->s));
+            "Expected '<identifier>', got {}.",
+            current_token->describe()));
     }
 
     std::vector<token> components;
@@ -585,8 +610,8 @@ std::unique_ptr<ast::type_expression> parser::parse_type(
             throw syntax_error(
               *current_token,
               std::format(
-                "Expected '<identifier>', got '{}'.",
-                current_token->s));
+                "Expected '<identifier>', got {}.",
+                current_token->describe()));
         }
 
         components.emplace_back(*current_token);
@@ -613,8 +638,8 @@ std::unique_ptr<ast::type_expression> parser::parse_type(
                 throw syntax_error(
                   *current_token,
                   std::format(
-                    "Expected ']', got '{}'.",
-                    current_token->s));
+                    "Expected ']', got {}.",
+                    current_token->describe()));
             }
             get_next_token();
         }
@@ -661,8 +686,8 @@ std::unique_ptr<ast::array_initializer_expression> parser::parse_array_initializ
             throw syntax_error(
               *current_token,
               std::format(
-                "Expected ',' or ']', got '{}'.",
-                current_token->s));
+                "Expected ',' or ']', got {}.",
+                current_token->describe()));
         }
     }
 
@@ -682,8 +707,8 @@ std::unique_ptr<ast::struct_definition_expression> parser::parse_struct()
         throw syntax_error(
           *current_token,
           std::format(
-            "Expected '<identifier>', got '{}'.",
-            current_token->s));
+            "Expected '<identifier>', got {}.",
+            current_token->describe()));
     }
 
     token name = *current_token;
@@ -695,49 +720,58 @@ std::unique_ptr<ast::struct_definition_expression> parser::parse_struct()
         throw syntax_error(
           *current_token,
           std::format(
-            "Expected '{{', got '{}'.",
-            current_token->s));
+            "Expected '{{', got {}.",
+            current_token->describe()))
+          .with_label("expected '{'")
+          .with_help("expected a body surrounded by '{' and '}'");
     }
 
     get_next_token();    // skip '{'.
     std::vector<std::unique_ptr<ast::variable_declaration_expression>> members;
-    while(true)
+    while(current_token->s != "}")
     {
-        if(current_token->type == token_type::identifier)
+        if(current_token->type != token_type::identifier)
         {
-            token member_name = *current_token;
-            validate_identifier_name(member_name);
-
-            get_next_token();
-
-            if(current_token->s != ":")
-            {
-                throw syntax_error(
-                  *current_token,
-                  std::format(
-                    "Expected ': <identifier>', got '{}'.",
-                    current_token->s));
-            }
-            get_next_token();    // skip ':'.
-
-            if(current_token->type != token_type::identifier
-               && current_token->s != "[")
-            {
-                throw syntax_error(
-                  *current_token,
-                  std::format(
-                    "Expected '<identifier>' or '[<identifier>]', got '{}'.",
-                    current_token->s));
-            }
-
-            auto member_type = parse_type();
-            members.emplace_back(
-              std::make_unique<ast::variable_declaration_expression>(
-                loc,
-                std::move(member_name),
-                std::move(member_type),
-                nullptr));
+            throw syntax_error(
+              *current_token,
+              std::format(
+                "Expected '<identifier>' or '}}', got {}.",
+                current_token->describe()));
         }
+
+        token member_name = *current_token;
+        validate_identifier_name(member_name);
+
+        get_next_token();
+
+        if(current_token->s != ":")
+        {
+            throw syntax_error(
+              *current_token,
+              std::format(
+                "Expected ': <identifier>', got {}.",
+                current_token->describe()));
+        }
+
+        get_next_token();    // skip ':'.
+
+        if(current_token->type != token_type::identifier
+           && current_token->s != "[")
+        {
+            throw syntax_error(
+              *current_token,
+              std::format(
+                "Expected '<identifier>', got {}.",
+                current_token->describe()));
+        }
+
+        auto member_type = parse_type();
+        members.emplace_back(
+          std::make_unique<ast::variable_declaration_expression>(
+            loc,
+            std::move(member_name),
+            std::move(member_type),
+            nullptr));
 
         if(current_token->s == "}")
         {
@@ -749,8 +783,8 @@ std::unique_ptr<ast::struct_definition_expression> parser::parse_struct()
             throw syntax_error(
               *current_token,
               std::format(
-                "Expected '}}' or ',', got '{}'.",
-                current_token->s));
+                "Expected '}}' or ',', got {}.",
+                current_token->describe()));
         }
 
         get_next_token();    // skip ','.
@@ -758,9 +792,11 @@ std::unique_ptr<ast::struct_definition_expression> parser::parse_struct()
 
     get_next_token();    // skip "}"
 
-    if(current_token->type == token_type::end_of_input)
+    if(current_token->type == token_type::eof)
     {
-        throw syntax_error("Unexpected end of file.");
+        throw syntax_error(
+          current_token->location,
+          "unexpected EOF after struct definition.");
     }
 
     return std::make_unique<ast::struct_definition_expression>(
@@ -781,8 +817,8 @@ std::pair<token, std::vector<std::pair<token, token>>> parser::get_directive()
         throw syntax_error(
           *current_token,
           std::format(
-            "Expected '[', got '{}'.",
-            current_token->s));
+            "Expected '[', got {}.",
+            current_token->describe()));
     }
     get_next_token();
 
@@ -792,8 +828,8 @@ std::pair<token, std::vector<std::pair<token, token>>> parser::get_directive()
         throw syntax_error(
           name,
           std::format(
-            "Expected <identifier> as directive name, got '{}'.",
-            name.s));
+            "Expected <identifier> as directive name, got {}.",
+            name.describe()));
     }
     get_next_token();
 
@@ -847,8 +883,8 @@ std::pair<token, std::vector<std::pair<token, token>>> parser::get_directive()
         throw syntax_error(
           *current_token,
           std::format(
-            "Expected ']', got '{}'.",
-            current_token->s));
+            "Expected ']', got {}.",
+            current_token->describe()));
     }
     get_next_token();    // skip ']'
 
@@ -869,7 +905,13 @@ std::unique_ptr<ast::block> parser::parse_block(bool skip_closing_brace)
     source_location loc = current_token->location;
     if(current_token->s != "{")
     {
-        throw syntax_error(*current_token, std::format("Expected '{{', got '{}'.", current_token->s));
+        throw syntax_error(
+          *current_token,
+          std::format(
+            "Expected '{{', got {}.",
+            current_token->describe()))
+          .with_label("expected '{'")
+          .with_help("expected a body surrounded by '{' and '}'");
     }
     get_next_token();
 
@@ -958,11 +1000,22 @@ std::unique_ptr<ast::expression> parser::parse_block_stmt()
     {
         if(is_keyword(current_token->s))
         {
-            throw syntax_error(
-              *current_token,
-              std::format(
-                "Unexpected keyword '{}'.",
-                current_token->s));
+            auto err = syntax_error(
+                         *current_token,
+                         std::format(
+                           "Unexpected keyword '{}'.",
+                           current_token->s))
+                         .with_label("unexpected keyword");
+
+            static const std::vector<std::string> stmt_keywords = {
+              "if", "while", "let", "break", "continue", "return"};
+
+            if(auto hint = diag::find_closest_match(current_token->s, stmt_keywords))
+            {
+                err.did_you_mean = *hint;
+            }
+
+            throw err;
         }
 
         stmt = std::make_unique<ast::expression_statement>(
@@ -971,11 +1024,21 @@ std::unique_ptr<ast::expression> parser::parse_block_stmt()
 
     if(current_token->s != ";")
     {
-        throw syntax_error(
-          *current_token,
-          std::format(
-            "Expected ';', got '{}'.",
-            current_token->s));
+        // In completion mode a trailing statement terminator may be missing
+        // while the user is typing, e.g. `p.` as the last statement of a block.
+        if(!(completion.enabled
+             && (current_token->type == token_type::eof
+                 || current_token->s == "}")))
+        {
+            throw syntax_error(
+              *current_token,
+              std::format(
+                "Expected ';', got {}.",
+                current_token->describe()))
+              .with_label("expected ';'");
+        }
+
+        return stmt;
     }
     get_next_token();
 
@@ -1013,8 +1076,8 @@ std::unique_ptr<ast::expression> parser::parse_primary()
         throw syntax_error(
           *current_token,
           std::format(
-            "Expected <primary-expression>, got '{}'.",
-            current_token->s));
+            "Expected <primary-expression>, got {}.",
+            current_token->describe()));
     }
 
     return expr;
@@ -1132,6 +1195,24 @@ std::unique_ptr<ast::expression> parser::parse_bin_op_rhs(
         bool is_assignment = assignment_operators.contains(bin_op.s);
         bool is_access = (bin_op.s == ".");
 
+        if(is_access && completion.enabled
+           && current_token->type != token_type::identifier)
+        {
+            // Incomplete member access, e.g. `(expr).` at the completion
+            // cursor: synthesize the member without consuming the token.
+            token member;
+            member.s = std::string{incomplete_member_name};
+            member.type = token_type::identifier;
+            member.location = completion.cursor;
+
+            lhs = std::make_unique<ast::access_expression>(
+              std::move(lhs),
+              std::make_unique<ast::variable_reference_expression>(
+                std::move(member)));
+
+            continue;
+        }
+
         std::unique_ptr<ast::expression> rhs = parse_unary(is_access);
 
         int next_prec = get_token_precedence();
@@ -1221,8 +1302,8 @@ std::unique_ptr<ast::expression> parser::parse_unary(bool ignore_type_cast)
                     throw syntax_error(
                       *current_token,
                       std::format(
-                        "Expected ']', got '{}'.",
-                        current_token->s));
+                        "Expected ']', got {}.",
+                        current_token->describe()));
                 }
                 get_next_token();    // skip "]"
 
@@ -1274,8 +1355,8 @@ std::unique_ptr<ast::expression> parser::parse_new()
         throw syntax_error(
           *current_token,
           std::format(
-            "Expected '[', got '{}'.",
-            current_token->s));
+            "Expected '[', got {}.",
+            current_token->describe()));
     }
     get_next_token();    // skip "["
 
@@ -1286,8 +1367,8 @@ std::unique_ptr<ast::expression> parser::parse_new()
         throw syntax_error(
           *current_token,
           std::format(
-            "Expected ']', got '{}'.",
-            current_token->s));
+            "Expected ']', got {}.",
+            current_token->describe()));
     }
     get_next_token();    // skip "]"
 
@@ -1311,6 +1392,15 @@ std::unique_ptr<ast::expression> parser::parse_identifier_expression()
     token identifier = *current_token;
     get_next_token();    // skip identifier
 
+    if(completion.enabled
+       && identifier.type == token_type::identifier
+       && completion.spans_cursor(identifier))
+    {
+        // In completion mode the identifier at the cursor is the member
+        // being completed, e.g. the right-hand side of `(expr).`.
+        identifier.s = std::string{incomplete_member_name};
+    }
+
     if(current_token->s == "(")    // function call or macro invocation.
     {
         const auto argument_opening_delimiter = *current_token;
@@ -1332,7 +1422,7 @@ std::unique_ptr<ast::expression> parser::parse_identifier_expression()
                 // It is not part of the captured argument, except when the
                 // parser is looking at its own end-of-input token.
                 const std::size_t argument_end =
-                  current_token->type == token_type::end_of_input
+                  current_token->type == token_type::eof
                     ? token_index
                     : token_index - 1;
                 argument_tokens.emplace_back(
@@ -1401,7 +1491,13 @@ std::unique_ptr<ast::expression> parser::parse_identifier_expression()
 
         if(current_token->type != token_type::identifier)
         {
-            throw syntax_error(*current_token, "Expected <identifier>.");
+            if(!completion.enabled)
+            {
+                throw syntax_error{*current_token, "Expected <identifier>."};
+            }
+
+            // Incomplete member access: parse_access_expression synthesizes
+            // the member at the cursor without consuming the current token.
         }
 
         return parse_access_expression(
@@ -1505,21 +1601,43 @@ std::unique_ptr<ast::expression> parser::parse_identifier_expression()
 // access_expression ::= identifier
 //                     | identifier '.' access_expression
 //                     | '(' identifier 'as' type_expr ')' '.' access_expression
+//
+// In completion mode an incomplete access is allowed: `expr '.'` followed
+// by a non-identifier token parses to a member access whose right-hand
+// side is a variable reference named `incomplete_member_name`, located at
+// the completion cursor. An identifier spanning the cursor is replaced by
+// the same reserved name.
 std::unique_ptr<ast::expression> parser::parse_access_expression(
   std::unique_ptr<ast::expression> lhs)
 {
     while(true)
     {
+        token identifier;
         if(current_token->type != token_type::identifier)
         {
-            throw syntax_error(
-              *current_token,
-              "Expected <identifier>.");
+            if(!completion.enabled)
+            {
+                throw syntax_error{
+                  *current_token,
+                  "Expected <identifier>."};
+            }
+
+            // Incomplete member access: synthesize the member at the cursor
+            // without consuming the current token.
+            identifier.s = std::string{incomplete_member_name};
+            identifier.type = token_type::identifier;
+            identifier.location = completion.cursor;
         }
+        else
+        {
+            identifier = *current_token;
+            if(completion.enabled && completion.spans_cursor(*current_token))
+            {
+                identifier.s = std::string{incomplete_member_name};
+            }
 
-        token identifier = *current_token;
-
-        get_next_token();
+            get_next_token();
+        }
 
         lhs = std::make_unique<ast::access_expression>(
           std::move(lhs),
@@ -1548,8 +1666,8 @@ std::unique_ptr<ast::literal_expression> parser::parse_literal_expression()
         throw syntax_error(
           tok,
           std::format(
-            "Expected <literal>, got '{}'.",
-            tok.s));
+            "Expected <literal>, got {}.",
+            tok.describe()));
     }
 
     return std::make_unique<ast::literal_expression>(
@@ -1590,8 +1708,8 @@ std::unique_ptr<ast::expression> parser::parse_type_cast_expression(
         throw syntax_error(
           *current_token,
           std::format(
-            "Expected <identifier>, got '{}'.",
-            current_token->s));
+            "Expected <identifier>, got {}.",
+            current_token->describe()));
     }
 
     return std::make_unique<ast::type_cast_expression>(
@@ -1610,8 +1728,8 @@ std::unique_ptr<ast::if_statement> parser::parse_if()
         throw syntax_error(
           *current_token,
           std::format(
-            "Expected '(', got '{}'.",
-            current_token->s));
+            "Expected '(', got {}.",
+            current_token->describe()));
     }
     std::unique_ptr<ast::expression> condition = parse_expression();    // '(' expression ')'
     std::unique_ptr<ast::expression> if_block = parse_block();
@@ -1646,8 +1764,8 @@ std::unique_ptr<ast::expression> parser::parse_while()
         throw syntax_error(
           *current_token,
           std::format(
-            "Expected '(', got '{}'.",
-            current_token->s));
+            "Expected '(', got {}.",
+            current_token->describe()));
     }
     std::unique_ptr<ast::expression> condition = parse_expression();    // '(' expression ')'
     std::unique_ptr<ast::expression> while_block = parse_block();
@@ -1667,8 +1785,8 @@ std::unique_ptr<ast::expression> parser::parse_break()
         throw syntax_error(
           *current_token,
           std::format(
-            "Expected ';', got '{}'.",
-            current_token->s));
+            "Expected ';', got {}.",
+            current_token->describe()));
     }
     return std::make_unique<ast::break_statement>(loc);
 }
@@ -1682,8 +1800,8 @@ std::unique_ptr<ast::expression> parser::parse_continue()
         throw syntax_error(
           *current_token,
           std::format(
-            "Expected ';', got '{}'.",
-            current_token->s));
+            "Expected ';', got {}.",
+            current_token->describe()));
     }
     return std::make_unique<ast::continue_statement>(loc);
 }
@@ -1704,8 +1822,8 @@ std::unique_ptr<ast::return_statement> parser::parse_return()
         throw syntax_error(
           *current_token,
           std::format(
-            "Expected ';', got '{}'.",
-            current_token->s));
+            "Expected ';', got {}.",
+            current_token->describe()));
     }
 
     return std::make_unique<ast::return_statement>(
@@ -1734,8 +1852,10 @@ std::unique_ptr<ast::macro_expression> parser::parse_macro()
         throw syntax_error(
           *current_token,
           std::format(
-            "Expected '{{', got '{}'.",
-            current_token->s));
+            "Expected '{{', got {}.",
+            current_token->describe()))
+          .with_label("expected '{'")
+          .with_help("expected a body surrounded by '{' and '}'");
     }
     get_next_token();
 
@@ -1750,8 +1870,8 @@ std::unique_ptr<ast::macro_expression> parser::parse_macro()
         throw syntax_error(
           *current_token,
           std::format(
-            "Expected '}}', got '{}'.",
-            current_token->s));
+            "Expected '}}', got {}.",
+            current_token->describe()));
     }
 
     // don't skip closing brace, as this is done by the caller.
@@ -1779,8 +1899,8 @@ std::unique_ptr<ast::macro_rule> parser::parse_macro_rule()
             throw syntax_error(
               *current_token,
               std::format(
-                "Expected <macro-identifier>, got '{}'.",
-                current_token->s));
+                "Expected <macro-identifier>, got {}.",
+                current_token->describe()));
         }
         token arg_name = *current_token;
         get_next_token();
@@ -1790,8 +1910,8 @@ std::unique_ptr<ast::macro_rule> parser::parse_macro_rule()
             throw syntax_error(
               *current_token,
               std::format(
-                "Expected ':', got '{}'.",
-                current_token->s));
+                "Expected ':', got {}.",
+                current_token->describe()));
         }
         get_next_token();
 
@@ -1800,8 +1920,8 @@ std::unique_ptr<ast::macro_rule> parser::parse_macro_rule()
             throw syntax_error(
               *current_token,
               std::format(
-                "Expected 'expr', got '{}'.",
-                current_token->s));
+                "Expected 'expr', got {}.",
+                current_token->describe()));
         }
         token type_name = *current_token;
         get_next_token();
@@ -1819,8 +1939,8 @@ std::unique_ptr<ast::macro_rule> parser::parse_macro_rule()
                 throw syntax_error(
                   *current_token,
                   std::format(
-                    "Expected ')', got '{}'.",
-                    current_token->s));
+                    "Expected ')', got {}.",
+                    current_token->describe()));
             }
 
             break;
@@ -1842,8 +1962,8 @@ std::unique_ptr<ast::macro_rule> parser::parse_macro_rule()
             throw syntax_error(
               *current_token,
               std::format(
-                "Expected ',' or ')', got '{}'.",
-                current_token->s));
+                "Expected ',' or ')', got {}.",
+                current_token->describe()));
         }
     }
 
@@ -1857,8 +1977,8 @@ std::unique_ptr<ast::macro_rule> parser::parse_macro_rule()
         throw syntax_error(
           *current_token,
           std::format(
-            "Expected '=>', got '{}'.",
-            current_token->s));
+            "Expected '=>', got {}.",
+            current_token->describe()));
     }
     get_next_token();    // skip "=>".
 
@@ -1868,8 +1988,8 @@ std::unique_ptr<ast::macro_rule> parser::parse_macro_rule()
         throw syntax_error(
           body_opening_delimiter,
           std::format(
-            "Expected '{{', got '{}'.",
-            body_opening_delimiter.s));
+            "Expected '{{', got {}.",
+            body_opening_delimiter.describe()));
     }
 
     const std::size_t body_opening_index = token_index - 1;
@@ -1899,8 +2019,8 @@ std::unique_ptr<ast::macro_rule> parser::parse_macro_rule()
         throw syntax_error(
           *current_token,
           std::format(
-            "Expected ';', got '{}'.",
-            current_token->s));
+            "Expected ';', got {}.",
+            current_token->describe()));
     }
     get_next_token();    // skip ";".
 
@@ -1950,9 +2070,11 @@ void parser::pop_directive()
 }
 
 void parser::parse(
-  token_stream tokens)
+  token_stream tokens,
+  const completion_hint& hint)
 {
     this->tokens = std::move(tokens);
+    completion = hint;
     token_index = 0;
     directive_stack.clear();
 
@@ -1962,7 +2084,7 @@ void parser::parse(
 
     std::vector<std::unique_ptr<ast::expression>> exprs;
     while((current_token = get_next_token()).has_value()
-          && current_token->type != token_type::end_of_input)
+          && current_token->type != token_type::eof)
     {
         // skip empty statements.
         if(current_token->s == ";")
@@ -1986,7 +2108,7 @@ std::unique_ptr<ast::expression> parser::parse_expression(
     auto expression = expression_parser.parse_expression();
 
     if(expression_parser.current_token->type
-       != token_type::end_of_input)
+       != token_type::eof)
     {
         throw syntax_error(
           *expression_parser.current_token,
@@ -2005,7 +2127,7 @@ std::unique_ptr<ast::block> parser::parse_block_expression(
     block_parser.get_next_token();    // set up current_token
     auto block = block_parser.parse_block(true);
 
-    if(block_parser.current_token->type != token_type::end_of_input)
+    if(block_parser.current_token->type != token_type::eof)
     {
         throw syntax_error(
           *block_parser.current_token,
