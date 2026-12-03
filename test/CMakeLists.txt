@@ -80,13 +80,13 @@ slang_is_jit_supported(JIT_SUPPORTED)
 # Unit tests
 #
 
+add_subdirectory(lsp)
+
 add_gtest_executable(test_package
     test_package.cpp
     ../src/package.cpp
     ../src/utils.cpp
 )
-
-add_subdirectory(lsp)
 
 add_gtest_executable(test_diagnostics diagnostics/test_diagnostics.cpp)
 target_link_libraries(test_diagnostics PRIVATE slang_test_frontend_core)
