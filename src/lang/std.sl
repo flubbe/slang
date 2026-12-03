@@ -75,11 +75,11 @@ fn array_copy(from: type, to: type) -> void;
 /**
  * String formatting macro.
  *
- * Examples:
+ * ### Examples
  * 
- * `format!("Hello, {}!", "World")` => `"Hello, World!"`
- * `format!("{}", 123)` => `"123"`
- * `format!("{:.2f}", 1.234)` => `"1.23"`
+ * - `format!("Hello, {}!", "World")` => `"Hello, World!"`
+ * - `format!("{}", 123)` => `"123"`
+ * - `format!("{:.2f}", 1.234)` => `"1.23"`
  */
 #[builtin]
 macro format! {

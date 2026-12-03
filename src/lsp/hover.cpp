@@ -523,13 +523,26 @@ const ast::expression* find_expression_at(
     {
         const auto* function = static_cast<const ast::function_expression*>(expr);
         const auto* prototype = function->get_prototype();
-        if(prototype
-           && token_position_matches(
-             prototype->get_name_token(),
-             source,
-             pos))
+        if(prototype)
         {
-            return expr;
+            if(token_position_matches(
+                 prototype->get_name_token(),
+                 source,
+                 pos))
+            {
+                return expr;
+            }
+
+            for(const auto& arg: prototype->get_args())
+            {
+                if(token_position_matches(
+                     std::get<0>(arg),
+                     source,
+                     pos))
+                {
+                    return expr;
+                }
+            }
         }
     }
 
@@ -1194,6 +1207,35 @@ std::optional<hover_item> find_hover_info(
             std::string doc;
             if(const auto* prototype = function->get_prototype())
             {
+                // A cursor on a parameter name in the prototype shows the
+                // parameter's type instead of the function signature.
+                const auto& args = prototype->get_args();
+                const auto arg_type_ids = prototype->get_arg_type_ids();
+                for(std::size_t i = 0; i < args.size(); ++i)
+                {
+                    if(!token_position_matches(std::get<0>(args[i]), source, pos))
+                    {
+                        continue;
+                    }
+
+                    // Fall back to the type expression's text when the
+                    // resolved type ids are unavailable (e.g. incomplete
+                    // analysis).
+                    std::string type_string =
+                      i < arg_type_ids.size()
+                        ? display_type(arg_type_ids[i], type_context)
+                        : (std::get<2>(args[i])
+                             ? std::get<2>(args[i])->to_string()
+                             : std::string{});
+
+                    return hover_item{
+                      .label = std::get<0>(args[i]).s,
+                      .detail = std::move(type_string),
+                      .kind = "parameter",
+                      .definition = std::nullopt,
+                      .doc = {}};
+                }
+
                 doc = extract_doc_comment(
                         tokens.data(),
                         prototype->get_name_token().span)
@@ -1431,7 +1473,8 @@ std::string format_hover_result(
     std::string main_line = item->label;
     if(item->kind == "let"
        || item->kind == "variable"
-       || item->kind == "field")
+       || item->kind == "field"
+       || item->kind == "parameter")
     {
         if(!item->detail.empty())
         {
