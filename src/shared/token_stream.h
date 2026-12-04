@@ -195,9 +195,7 @@ template<typename T>
 void append_eof(
   T& stream)
 {
-    auto eof_location = stream.back().location;
-    eof_location.col += stream.back().s.size();
-    stream.push_back(token::eof(eof_location));
+    stream.push_back(token::eof(stream.back().span.end));
 }
 
 }    // namespace slang

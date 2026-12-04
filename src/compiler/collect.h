@@ -31,11 +31,11 @@ class redefinition_error : public collection_error
     /** The redefined symbol's name. */
     std::string symbol_name;
 
-    /** The symbol's source location. */
-    source_location loc;
+    /** The symbol's source span. */
+    source_span loc;
 
-    /** Location of the original definition. */
-    source_location original_loc;
+    /** Span of the original definition. */
+    source_span original_loc;
 
 public:
     /**
@@ -43,12 +43,12 @@ public:
      *
      * @param symbol_name Name of the re-defined symbol.
      * @param loc Location of the symbol.
-     * @param original_loc Location of the original definition.
+     * @param original_loc Span of the original definition.
      */
     explicit redefinition_error(
       const std::string& symbol_name,
-      source_location loc,
-      source_location original_loc);
+      source_span loc,
+      source_span original_loc);
 };
 
 /** Name collection context. */
@@ -76,7 +76,7 @@ class context
      * @param parent Parent scope. Can be `scope::invalid_id` when creating the
      *               global scope.
      * @param name An optional scope name. If `std::nullopt` is specified, the scope will be set to "scope@loc".
-     * @param loc Source location of the scope.
+     * @param loc Source span of the scope.
      * @returns Returns the scope id.
      * @throws Throws `std::runtime_error` if the scope table is not empty when creating
      *         the global scope. Throws `redefinition_error` if the scope already exists.
@@ -84,7 +84,7 @@ class context
     sema::scope_id create_scope(
       sema::scope_id parent,
       const std::optional<std::string>& name,
-      source_location loc);
+      source_span loc);
 
     /** Return a new scope id. */
     sema::scope_id generate_scope_id()
@@ -166,14 +166,14 @@ public:
      *
      * @param qualified_name Fully qualified symbol name.
      * @param type The symbol type.
-     * @param loc The symbol's location in the source.
+     * @param loc The symbol's span in the source.
      * @returns Returns `true` if a new symbol for the declaration was inserted
      *          into the semantic environment.
      */
     bool declare_external(
       std::string qualified_name,
       sema::symbol_type type,
-      source_location loc);
+      source_span loc);
 
     /**
      * Check if a given symbol already exists, respecting the current
@@ -193,13 +193,13 @@ public:
     /**
      * Enter a scope by pushing it onto the scope stack.
      *
-     * @param name An optional name. If not supplied, a name will be generated based on source location.
-     * @param loc Source location of the scope.
+     * @param name An optional name. If not supplied, a name will be generated based on the source span.
+     * @param loc Source span of the scope.
      * @returns Returns the scope id.
      */
     sema::scope_id push_scope(
       const std::optional<std::string>& name,
-      source_location loc);
+      source_span loc);
 
     /**
      * Enter an existing scope by id.

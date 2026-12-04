@@ -335,7 +335,7 @@ std::string to_string(const env& env)
               to_string(info.type),
               info.scope,
               static_cast<std::int64_t>(info.declaring_module.value),
-              to_string(info.loc),
+              std::format("[{}, {})", info.loc.start, info.loc.end),
               info.name,
               info.qualified_name);
         }

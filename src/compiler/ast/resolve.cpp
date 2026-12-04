@@ -92,7 +92,7 @@ void variable_reference_expression::resolve_names(
     if(!scope_id.has_value())
     {
         throw internal_error{
-          loc,
+          span,
           "No scope information available for variable reference."};
     }
 
@@ -136,7 +136,7 @@ void variable_reference_expression::resolve_names(
     {
         auto& d = ctx.get_diagnostics().report_error(
           ctx.get_filename(),
-          diag::source_span{name},
+          name.span,
           std::format(
             "unknown variable `{}`",
             get_qualified_name()));
@@ -252,7 +252,7 @@ void struct_named_initializer_expression::resolve_names(rs::context& ctx)
     if(!scope_id.has_value())
     {
         throw internal_error{
-          loc,
+          span,
           "No scope information available for struct initializer."};
     }
 
@@ -267,7 +267,7 @@ void struct_named_initializer_expression::resolve_names(rs::context& ctx)
     {
         auto& d = ctx.get_diagnostics().report_error(
           ctx.get_filename(),
-          diag::source_span{name},
+          name.span,
           std::format(
             "unknown type `{}`",
             qualified_name));
@@ -374,7 +374,7 @@ void call_expression::resolve_names(rs::context& ctx)
     if(!scope_id.has_value())
     {
         throw internal_error{
-          loc,
+          span,
           "No scope information available for function call."};
     }
 
@@ -389,7 +389,7 @@ void call_expression::resolve_names(rs::context& ctx)
     {
         auto& d = ctx.get_diagnostics().report_error(
           ctx.get_filename(),
-          diag::source_span{callee},
+          callee.span,
           std::format(
             "unknown function `{}`",
             name));
@@ -427,7 +427,7 @@ void macro_invocation::resolve_names(rs::context& ctx)
     if(!scope_id.has_value())
     {
         throw internal_error{
-          loc,
+          span,
           "No scope information available for macro invocation."};
     }
 
@@ -442,7 +442,7 @@ void macro_invocation::resolve_names(rs::context& ctx)
     {
         auto& d = ctx.get_diagnostics().report_error(
           ctx.get_filename(),
-          diag::source_span{name},
+          name.span,
           std::format(
             "unknown macro `{}`",
             qualified_name));

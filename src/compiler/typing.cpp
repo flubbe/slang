@@ -411,14 +411,12 @@ std::vector<std::string> context::get_type_names() const
 }
 
 type_error context::make_type_not_found_error(
-  source_location loc,
-  const std::string& name,
-  std::optional<std::string> text) const
+  source_span loc,
+  const std::string& name) const
 {
     type_error err{
       loc,
-      std::format("Type '{}' not found.", name),
-      text.has_value() ? text : name};
+      std::format("Type '{}' not found.", name)};
     err.did_you_mean = diag::find_closest_match(name, get_type_names());
     err.with_label("unknown type");
     return err;
@@ -547,7 +545,7 @@ void context::set_expression_type_or_throw(
     {
         const auto& prev = expression_types[&expr];
         throw internal_error{
-          expr.get_location(),
+          expr.get_span(),
           std::format(
             "Could not set type: Expression type differs from last evaluation ('{}' != '{}').",
             prev.has_value()

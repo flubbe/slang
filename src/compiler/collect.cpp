@@ -39,19 +39,19 @@ static bool has_scope(sema::env& env, sema::scope_id id)
 
 redefinition_error::redefinition_error(
   const std::string& symbol_name,
-  source_location loc,    // NOLINT(bugprone-easily-swappable-parameters)
-  source_location original_loc)
+  source_span loc,    // NOLINT(bugprone-easily-swappable-parameters)
+  source_span original_loc)
 : collection_error{
     loc,
     std::format(
-      "Redeclaration of '{}' (was already defined at {})",
-      symbol_name,
-      to_string(original_loc)),
-    symbol_name}
+      "Redeclaration of '{}'",
+      symbol_name)}
 , symbol_name{symbol_name}
 , loc{loc}
 , original_loc{original_loc}
 {
+    related_span = original_loc;
+    related_label = "previous definition";
 }
 
 /*
@@ -66,7 +66,7 @@ std::string context::generate_scope_name()
 sema::scope_id context::create_scope(
   sema::scope_id parent,
   const std::optional<std::string>& name,
-  source_location loc)
+  source_span loc)
 {
     if(parent == sema::scope::invalid_id
        && !env.scope_map.empty())
@@ -127,7 +127,7 @@ sema::symbol_id context::declare(
         if(original == env.symbol_table.end())
         {
             throw internal_error(
-              tok.location,
+              tok.span,
               std::format(
                 "Redefinition of symbol '{}', but original definition not found in symbol table.",
                 tok.s));
@@ -135,7 +135,7 @@ sema::symbol_id context::declare(
 
         throw redefinition_error(
           tok.s,
-          tok.location,
+          tok.span,
           original->second.loc)
           .with_help(
             "rename one of the declarations or remove the duplicate "
@@ -163,7 +163,7 @@ sema::symbol_id context::declare(
          .name = tok.s,
          .qualified_name = std::move(qualified_name),
          .type = type,
-         .loc = tok.location,
+         .loc = tok.span,
          .scope = current_scope,
          .context = tok.context,
          .declaring_module = declaring_module,
@@ -172,7 +172,7 @@ sema::symbol_id context::declare(
     {
         throw redefinition_error(
           entry->second.name,
-          tok.location,
+          tok.span,
           entry->second.loc)
           .with_help(
             "rename one of the declarations or remove the duplicate "
@@ -190,7 +190,7 @@ sema::symbol_id context::declare(
 bool context::declare_external(
   std::string qualified_name,
   sema::symbol_type type,
-  source_location loc)
+  source_span loc)
 {
     sema::scope* s = get_scope(context::global_scope_id);
 
@@ -282,7 +282,7 @@ bool context::has_symbol(
 
 sema::scope_id context::push_scope(
   const std::optional<std::string>& name,
-  source_location loc)
+  source_span loc)
 {
     current_scope = create_scope(current_scope, name, loc);
     return current_scope;

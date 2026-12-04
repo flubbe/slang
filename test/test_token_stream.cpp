@@ -152,7 +152,7 @@ TEST(token_stream, serialization)
     {
         EXPECT_EQ(ts[i].s, deserialized[i].s);
         EXPECT_EQ(ts[i].type, deserialized[i].type);
-        EXPECT_EQ(ts[i].location, deserialized[i].location);
+        EXPECT_EQ(ts[i].span, deserialized[i].span);
         EXPECT_EQ(deserialized[i].context, slang::root_syntax_context);
     }
 }

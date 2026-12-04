@@ -109,8 +109,8 @@ struct token
     /** The token. */
     std::string s;
 
-    /** Token location. */
-    source_location location;
+    /** The byte range covered by the token. */
+    source_span span;
 
     /** Token type. */
     token_type type;
@@ -152,7 +152,7 @@ struct token
      * Initializing constructor for a token.
      *
      * @param s The token's string.
-     * @param location The token's location.
+     * @param span The byte range covered by the token.
      * @param type The token's type. Defaults to `token_type::unknown`.
      * @param suffix Optional suffix for numeric tokens.
      * @param value The token's value. Defaults to `std::nullopt`.
@@ -162,7 +162,7 @@ struct token
      */
     token(
       std::string s,
-      source_location location,
+      source_span span,
       token_type type = token_type::unknown,
       std::optional<numeric_suffix> suffix = std::nullopt,
       std::optional<const_value> value = std::nullopt,
@@ -171,7 +171,7 @@ struct token
       std::vector<comment_trivia> trailing_comments = {},
       syntax_context_id context = root_syntax_context)
     : s{std::move(s)}
-    , location{std::move(location)}
+    , span{span}
     , type{type}
     , suffix{suffix}
     , value{std::move(value)}
@@ -199,16 +199,16 @@ struct token
     /**
      * Create an EOF token.
      *
-     * @param source_location Location of the end of file / end of input.
+     * @param offset Byte offset of the end of file / end of input.
      * @returns Returns the token.
      */
     static token eof(
-      source_location location)
+      std::size_t offset)
     {
         // We leave the lexeme empty (diagnostics use this for underlining).
         return {
           {},
-          location,
+          {offset, offset},
           token_type::eof};
     }
 };

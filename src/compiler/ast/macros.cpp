@@ -39,7 +39,7 @@ std::unique_ptr<block> parse_macro_rule_body(const macro_rule& branch)
         throw parser_error(
           token{
             "=>",
-            branch.get_location(),
+            branch.get_span(),
             token_type::delimiter},
           "Macro rule body tokens are incomplete.");
     }
@@ -89,7 +89,7 @@ bool expression::expand_macros(
           expr->get_argument_tokens(),
           expr->get_name_token().context,
           syntax_contexts,
-          expr->get_location(),
+          expr->get_span(),
           expr->get_argument_separators());
 
         append_eof(expanded_tokens);
@@ -134,14 +134,14 @@ bool expression::expand_macros(
 
             macro_expr->set_expansion(
               std::make_unique<format_macro_expression>(
-                macro_expr->get_location(),
+                macro_expr->get_span(),
                 macro_expr->get_exprs(),
                 macro_expr->get_argument_tokens()));
 
             if(!macro_expr->scope_id.has_value())
             {
                 throw cg::codegen_error(
-                  macro_expr->get_location(),
+                  macro_expr->get_span(),
                   std::format(
                     "Macro '{}' has no scope.",
                     macro_expr->get_name()));
@@ -169,7 +169,7 @@ bool expression::expand_macros(
             if(descriptor_macro == nullptr)
             {
                 throw macro::macro_error{
-                  macro_expr->get_location(),
+                  macro_expr->get_span(),
                   std::format(
                     "Macro '{}' not found.",
                     macro_expr->get_name())};
@@ -178,7 +178,7 @@ bool expression::expand_macros(
             if(!expand_token_macro(descriptor_macro, macro_expr))
             {
                 throw cg::codegen_error(
-                  macro_expr->get_location(),
+                  macro_expr->get_span(),
                   std::format(
                     "Macro '{}' is not supported by token expansion.",
                     macro_expr->get_name()));
@@ -187,7 +187,7 @@ bool expression::expand_macros(
             if(!macro_expr->scope_id.has_value())
             {
                 throw cg::codegen_error(
-                  macro_expr->get_location(),
+                  macro_expr->get_span(),
                   std::format(
                     "Macro '{}' has no scope.",
                     macro_expr->get_name()));
@@ -202,7 +202,7 @@ bool expression::expand_macros(
             if(m == nullptr)
             {
                 throw macro::macro_error{
-                  macro_expr->get_location(),
+                  macro_expr->get_span(),
                   std::format(
                     "Macro '{}::{}' not found.",
                     macro_expr->get_namespace_path().value(),
@@ -212,7 +212,7 @@ bool expression::expand_macros(
             if(!expand_token_macro(m, macro_expr))
             {
                 throw cg::codegen_error(
-                  macro_expr->get_location(),
+                  macro_expr->get_span(),
                   std::format(
                     "Macro '{}' is not supported by token expansion.",
                     macro_expr->get_name()));
@@ -221,7 +221,7 @@ bool expression::expand_macros(
             if(!macro_expr->scope_id.has_value())
             {
                 throw cg::codegen_error(
-                  macro_expr->get_location(),
+                  macro_expr->get_span(),
                   std::format(
                     "Macro '{}' has no scope.",
                     macro_expr->get_name()));
@@ -244,7 +244,7 @@ bool expression::expand_macros(
                       co_ctx.declare_external(
                         e.as_named_expression()->get_name(),
                         sema::symbol_type::module_,
-                        e.get_location());
+                        e.get_span());
                   }
 
                   auto ns = e.get_namespace_path();
@@ -253,7 +253,7 @@ bool expression::expand_macros(
                       co_ctx.declare_external(
                         ns.value(),
                         sema::symbol_type::module_,
-                        e.get_location());
+                        e.get_span());
                   }
               },
               true,
@@ -309,7 +309,7 @@ void expression::expand_late_macros(
             if(!macro_expr->scope_id.has_value())
             {
                 throw cg::codegen_error(
-                  macro_expr->get_location(),
+                  macro_expr->get_span(),
                   "Macro 'format!' has no scope.");
             }
 
@@ -368,7 +368,7 @@ std::unique_ptr<cg::rvalue> macro_invocation::emit_rvalue(
     // Code generation for macros.
     if(!expansion)
     {
-        throw cg::codegen_error(loc, "Macro was not expanded.");
+        throw cg::codegen_error(span, "Macro was not expanded.");
     }
 
     auto return_type = expansion->emit_rvalue(ctx, result_used);
@@ -415,7 +415,7 @@ std::optional<ty::type_id> macro_invocation::type_check(
     // Type checking for macros.
     if(!expansion)
     {
-        throw cg::codegen_error(loc, "Macro was not expanded.");
+        throw cg::codegen_error(span, "Macro was not expanded.");
     }
 
     auto return_type = expansion->type_check(ctx, env);
@@ -425,7 +425,7 @@ std::optional<ty::type_id> macro_invocation::type_check(
         if(!return_type.has_value())
         {
             throw internal_error{
-              index_expr->get_location(),
+              index_expr->get_span(),
               "Indexing into expression without type."};
         }
 
@@ -433,13 +433,13 @@ std::optional<ty::type_id> macro_invocation::type_check(
         if(!v.has_value())
         {
             throw internal_error{
-              index_expr->get_location(),
+              index_expr->get_span(),
               "Index expression has no type."};
         }
         if(!ctx.are_types_compatible(ctx.get_i32_type(), v.value()))
         {
             throw ty::type_error{
-              loc,
+              span,
               std::format(
                 "Expected <integer> for array element access, got '{}'.",
                 ctx.to_string(v.value()))};
@@ -448,7 +448,7 @@ std::optional<ty::type_id> macro_invocation::type_check(
         if(!ctx.is_array(return_type.value()))
         {
             throw ty::type_error{
-              loc,
+              span,
               "Cannot use subscript on non-array type."};
         }
 
@@ -534,7 +534,7 @@ std::unique_ptr<cg::rvalue> macro_rule::emit_rvalue(
   [[maybe_unused]] cg::context& ctx,
   [[maybe_unused]] bool result_used) const
 {
-    throw cg::codegen_error(loc, "Macro rule cannot be emitted.");
+    throw cg::codegen_error(span, "Macro rule cannot be emitted.");
 }
 
 void macro_rule::collect_names(co::context& ctx)
@@ -543,7 +543,7 @@ void macro_rule::collect_names(co::context& ctx)
 
     // FIXME macro rulees are uniquely identified by their
     //       parent macro name and its parameters.
-    ctx.push_scope(std::nullopt, loc);
+    ctx.push_scope(std::nullopt, span);
 
     for(const auto& [arg_name, arg_type]: args)
     {
@@ -617,7 +617,7 @@ void macro_expression_list::collect_names(
 void macro_expression_list::generate_code(
   [[maybe_unused]] cg::context& ctx) const
 {
-    throw cg::codegen_error(loc, "Non-expanded macro expression list.");
+    throw cg::codegen_error(span, "Non-expanded macro expression list.");
 }
 
 std::optional<ty::type_id> macro_expression_list::type_check(
@@ -674,7 +674,7 @@ void macro_expression::collect_names(
       false,
       this);
 
-    ctx.push_scope(std::format("{}@macro", name.s), name.location);
+    ctx.push_scope(std::format("{}@macro", name.s), name.span);
 
     for(auto& macro_rule: branches)
     {
@@ -708,10 +708,8 @@ std::optional<ty::type_id> macro_expression::type_check(
             if(!namespace_path.has_value())
             {
                 throw internal_error{
-                  loc,
-                  std::format(
-                    "Unable to get namespace in macro expansion at {}.",
-                    ::slang::to_string(e.get_location()))};
+                  span,
+                  "Unable to get namespace in macro expansion."};
             }
 
             auto module_id = env.get_symbol_id(
@@ -721,7 +719,7 @@ std::optional<ty::type_id> macro_expression::type_check(
             if(!module_id.has_value())
             {
                 throw internal_error{
-                  loc,
+                  span,
                   std::format(
                     "Unresolved import '{}',",
                     namespace_path.value())};
@@ -742,7 +740,7 @@ std::optional<ty::type_id> macro_expression::type_check(
                   .has_value())
             {
                 throw internal_error{
-                  e.get_location(),
+                  e.get_span(),
                   std::format(
                     "Unresolved symbol '{}'.",
                     e.as_call_expression()->get_qualified_callee_name())};
@@ -757,7 +755,7 @@ std::optional<ty::type_id> macro_expression::type_check(
                   .has_value())
             {
                 throw internal_error{
-                  loc,
+                  span,
                   std::format(
                     "Unresolved symbol '{}',",
                     e.as_macro_invocation()->get_qualified_name())};
@@ -793,7 +791,7 @@ void macro_expression::collect_macro(sema::env& sema_env, macro::env& macro_env)
     if(!symbol_id.has_value())
     {
         throw internal_error{
-          get_location(),
+          get_span(),
           std::format(
             "Macro '{}' has no symbol id.",
             get_qualified_name())};
@@ -846,7 +844,7 @@ void macro_expression::collect_macro(sema::env& sema_env, macro::env& macro_env)
             throw parser_error(
               token{
                 "=>",
-                branch->get_location(),
+                branch->get_span(),
                 token_type::delimiter},
               "Macro rule body tokens are incomplete.");
         }

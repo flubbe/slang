@@ -27,12 +27,12 @@ std::optional<const_::const_info> literal_expression::evaluate(
 {
     if(!tok.value.has_value())
     {
-        throw cg::codegen_error(loc, "Literal expression has no value.");
+        throw cg::codegen_error(span, "Literal expression has no value.");
     }
 
     if(!expr_type.has_value())
     {
-        throw cg::codegen_error(loc, "Literal expression has no type.");
+        throw cg::codegen_error(span, "Literal expression has no type.");
     }
 
     if(expr_type.value() == type_ctx.get_i8_type()
@@ -171,7 +171,7 @@ std::optional<const_::const_info> type_cast_expression::evaluate(
         }
 
         throw ty::type_error{
-          loc,
+          span,
           std::format(
             "Invalid compile-time evaluated cast '{}' -> '{}'.",
             const_::to_string(v->type),
@@ -229,7 +229,7 @@ std::optional<const_::const_info> type_cast_expression::evaluate(
         }
 
         throw ty::type_error{
-          loc,
+          span,
           std::format(
             "Invalid compile-time evaluated cast '{}' -> '{}'.",
             const_::to_string(v->type),
@@ -291,7 +291,7 @@ std::optional<const_::const_info> type_cast_expression::evaluate(
         }
 
         throw ty::type_error{
-          loc,
+          span,
           std::format(
             "Invalid compile-time evaluated cast '{}' -> '{}'.",
             const_::to_string(v->type),
@@ -351,7 +351,7 @@ std::optional<const_::const_info> type_cast_expression::evaluate(
         }
 
         throw ty::type_error{
-          loc,
+          span,
           std::format(
             "Invalid compile-time evaluated cast '{}' -> '{}'.",
             const_::to_string(v->type),
@@ -381,7 +381,7 @@ bool variable_reference_expression::is_const_eval(const_::env& env) const
     if(!symbol_id.has_value())
     {
         throw internal_error{
-          loc,
+          span,
           std::format(
             "Reference '{}' has no symbol id.",
             name.s)};
@@ -398,7 +398,7 @@ std::optional<const_::const_info> variable_reference_expression::evaluate(
     if(!symbol_id.has_value())
     {
         throw internal_error{
-          loc,
+          span,
           std::format(
             "Reference '{}' has no symbol id.",
             name.s)};
@@ -413,7 +413,7 @@ std::optional<const_::const_info> variable_reference_expression::evaluate(
 
 struct binary_operation_helper
 {
-    source_location loc;
+    source_span span;
     std::function<std::int32_t(std::int32_t, std::int32_t)> func_i32;
     std::function<std::int64_t(std::int64_t, std::int64_t)> func_i64;
     std::function<float(float, float)> func_f32;
@@ -425,7 +425,7 @@ struct binary_operation_helper
       std::function<std::int32_t(std::int64_t, std::int64_t)> func_i64,
       std::function<float(float, float)> func_f32,
       std::function<double(double, double)> func_f64)
-    : loc{expr.get_location()}
+    : span{expr.get_span()}
     , func_i32{std::move(func_i32)}
     , func_i64{std::move(func_i64)}
     , func_f32{std::move(func_f32)}
@@ -440,7 +440,7 @@ struct binary_operation_helper
         if(lhs.type != rhs.type)
         {
             throw cg::codegen_error(
-              loc,
+              span,
               std::format(
                 "Operand types don't match for binary operator evaluation: '{}' != '{}'.",
                 const_::to_string(lhs.type),
@@ -488,7 +488,7 @@ struct binary_operation_helper
         }
 
         throw cg::codegen_error(
-          loc,
+          span,
           std::format(
             "Invalid type '{}' for binary operator evaluation.",
             const_::to_string(lhs.type),
@@ -498,7 +498,7 @@ struct binary_operation_helper
 
 struct comparison_helper
 {
-    source_location loc;
+    source_span span;
     std::function<std::int32_t(std::int32_t, std::int32_t)> func_i32;
     std::function<std::int32_t(std::int64_t, std::int64_t)> func_i64;
     std::function<std::int32_t(float, float)> func_f32;
@@ -510,7 +510,7 @@ struct comparison_helper
       std::function<std::int32_t(std::int64_t, std::int64_t)> func_i64,
       std::function<std::int32_t(float, float)> func_f32,
       std::function<std::int32_t(double, double)> func_f64)
-    : loc{expr.get_location()}
+    : span{expr.get_span()}
     , func_i32{std::move(func_i32)}
     , func_i64{std::move(func_i64)}
     , func_f32{std::move(func_f32)}
@@ -525,7 +525,7 @@ struct comparison_helper
         if(lhs.type != rhs.type)
         {
             throw cg::codegen_error(
-              loc,
+              span,
               std::format(
                 "Operand types don't match for binary operator evaluation: '{}' != '{}'.",
                 const_::to_string(lhs.type),
@@ -573,7 +573,7 @@ struct comparison_helper
         }
 
         throw cg::codegen_error(
-          loc,
+          span,
           std::format(
             "Invalid type '{}' for binary operator evaluation.",
             const_::to_string(lhs.type),
@@ -855,7 +855,7 @@ std::optional<const_::const_info> binary_expression::evaluate(
            && lhs_value->type != const_::constant_type::i64)
         {
             throw cg::codegen_error(
-              lhs->get_location(),
+              lhs->get_span(),
               std::format(
                 "Invalid type '{}' for shift operator '>>'. Expected 'i32' or 'i64'.",
                 const_::to_string(lhs_value->type)));
@@ -864,7 +864,7 @@ std::optional<const_::const_info> binary_expression::evaluate(
         if(rhs_value->type != const_::constant_type::i32)
         {
             throw cg::codegen_error(
-              rhs->get_location(),
+              rhs->get_span(),
               std::format(
                 "Expected r.h.s. of type 'i32', got '{}'.",
                 const_::to_string(rhs_value->type)));
@@ -934,7 +934,7 @@ std::optional<const_::const_info> binary_expression::evaluate(
 
 struct unary_operation_helper
 {
-    source_location loc;
+    source_span span;
     std::function<std::int32_t(std::int32_t)> func_i32;
     std::function<std::int64_t(std::int64_t)> func_i64;
     std::function<float(float)> func_f32;
@@ -946,7 +946,7 @@ struct unary_operation_helper
       std::function<std::int64_t(std::int64_t)> func_i64,
       std::function<float(float)> func_f32,
       std::function<double(double)> func_f64)
-    : loc{expr.get_location()}
+    : span{expr.get_span()}
     , func_i32{std::move(func_i32)}
     , func_i64{std::move(func_i64)}
     , func_f32{std::move(func_f32)}
@@ -992,7 +992,7 @@ struct unary_operation_helper
         }
 
         throw cg::codegen_error(
-          loc,
+          span,
           std::format(
             "Invalid type '{}' for unary operator evaluation.",
             const_::to_string(v.type)));

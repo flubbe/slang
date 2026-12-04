@@ -170,14 +170,14 @@ bool is_operator(
  * Evaluate a string, given its token type. If type is not one of `token_type::int_literal`,
  * `token_type::fp_literal` or `token_type::str_literal`, `std::nullopt` is returned.
  *
- * @param loc Source location for error reporting.
+ * @param span Source span for error reporting.
  * @param s The string to evaluate.
  * @param type The string's token type.
  * @return Returns the evaluated token or std::nullopt.
  * @throws Throws a `lexical_error` if evaluation failed.
  */
 std::optional<const_value> eval(
-  source_location loc,
+  source_span span,
   const std::string& s,
   token_type type)
 {
@@ -200,7 +200,7 @@ std::optional<const_value> eval(
         catch(const std::invalid_argument&)
         {
             throw lexical_error{
-              loc,
+              span,
               std::format(
                 "Invalid argument for integer conversion: '{}'.",
                 s)};
@@ -208,7 +208,7 @@ std::optional<const_value> eval(
         catch(const std::out_of_range& e)
         {
             throw lexical_error{
-              loc,
+              span,
               std::format(
                 "Argument out of range for integer conversion: '{}'.",
                 s)};
@@ -223,7 +223,7 @@ std::optional<const_value> eval(
         catch(const std::invalid_argument& e)
         {
             throw lexical_error{
-              loc,
+              span,
               std::format(
                 "Invalid argument for floating point conversion: '{}'.",
                 s)};
@@ -231,7 +231,7 @@ std::optional<const_value> eval(
         catch(const std::out_of_range& e)
         {
             throw lexical_error{
-              loc,
+              span,
               std::format(
                 "Argument out of range for floating point conversion: '{}'.",
                 s)};
@@ -244,11 +244,11 @@ std::optional<const_value> eval(
 /**
  * Validate suffix: Make sure the suffix is one of: i8, i16, i32, i64, f32, f64.
  *
- * @param loc Source location for error reporting.
+ * @param span Source span for error reporting.
  * @param suffix The suffix to validate.
  */
 void validate_suffix(
-  source_location loc,
+  source_span span,
   const std::optional<numeric_suffix>& suffix)
 {
     if(!suffix.has_value())
@@ -265,7 +265,7 @@ void validate_suffix(
     )
     {
         throw lexical_error{
-          loc,
+          span,
           std::format(
             "Invalid width {} for integer type suffix. Valid widths are 8, 16, 32, 64.",
             s.width)};
@@ -276,7 +276,7 @@ void validate_suffix(
            && s.width != 64))    // NOLINT(readability-magic-numbers)
     {
         throw lexical_error{
-          loc,
+          span,
           std::format(
             "Invalid width {} for floating point type suffix. Valid widths are 32, 64.",
             s.width)};
@@ -298,7 +298,7 @@ std::optional<token> lexer::next()
     std::string eval_token;    // token without suffix, for evaluation.
     token_type type = token_type::unknown;
     std::optional<numeric_suffix> suffix;
-    source_location loc;
+    std::size_t start{0};
     std::vector<comment_trivia> leading_comments;
     std::vector<comment_trivia> trailing_comments;
     bool has_blank_line_before_token = false;
@@ -344,7 +344,7 @@ std::optional<token> lexer::next()
         }
 
         throw lexical_error{
-          get_location(),
+          {get_offset(), get_offset()},
           "Missing terminating '*/' for block comment."};
     };
 
@@ -368,10 +368,7 @@ std::optional<token> lexer::next()
         if(peek().has_value()
            && *peek() == '/')
         {
-            auto p2 = position;
-            ++p2;
-            if(p2 != input.end()
-               && *p2 == '/')
+            if(peek_next() == '/')
             {
                 auto trivia = parse_line_comment();
                 trivia.has_blank_line_before = newline_count > 1;
@@ -379,8 +376,7 @@ std::optional<token> lexer::next()
                   std::move(trivia));
                 continue;
             }
-            if(p2 != input.end()
-               && *p2 == '*')
+            if(peek_next() == '*')
             {
                 auto trivia = parse_block_comment();
                 trivia.has_blank_line_before = newline_count > 1;
@@ -404,7 +400,7 @@ std::optional<token> lexer::next()
     eval_token.clear();            // clear evaluation token on each iteration.
     suffix = std::nullopt;         // clear numeric suffix on each iteration.
 
-    loc = get_location();
+    start = get_offset();
 
     std::optional<char> c = get();
     if(!c.has_value())
@@ -422,7 +418,7 @@ std::optional<token> lexer::next()
             if(!is_identifier(c, true))
             {
                 throw lexical_error{
-                  loc,
+                  {start, get_offset()},
                   std::format(
                     "Expected identifier, got '{}'.",
                     c.value())};
@@ -505,7 +501,7 @@ std::optional<token> lexer::next()
                    && utils::is_alpha(c.value()))
                 {
                     throw lexical_error{
-                      loc,
+                      {start, get_offset()},
                       std::format(
                         "Expected non-alphabetic character, got '{}'.",
                         c.value())};
@@ -571,7 +567,7 @@ std::optional<token> lexer::next()
                c.has_value()
                && utils::is_alpha(c.value()))
             {
-                suffix_type type = [this, loc, &current_token]
+                suffix_type type = [this, start, &current_token]
                 {
                     auto type_char = *get();
                     current_token += type_char;
@@ -587,7 +583,7 @@ std::optional<token> lexer::next()
                     }
 
                     throw lexical_error{
-                      loc,
+                      {start, get_offset()},
                       "Invalid numeric suffix: Unknown type identifier."};
                 }();
 
@@ -596,7 +592,7 @@ std::optional<token> lexer::next()
                    || std::isdigit(c.value()) == 0)
                 {
                     throw lexical_error{
-                      loc,
+                      {start, get_offset()},
                       "Invalid numeric suffix: Expected width specifier."};
                 }
 
@@ -631,7 +627,7 @@ std::optional<token> lexer::next()
                    && c.value() != '.')
                 {
                     throw lexical_error{
-                      loc,
+                      {start, get_offset()},
                       std::format(
                         "Expected '.', got '{}'.",
                         c.value())};
@@ -667,7 +663,7 @@ std::optional<token> lexer::next()
                     if(c.value() == '\n')
                     {
                         throw lexical_error{
-                          loc,
+                          {start, get_offset()},
                           "Missing terminating character '\"'."};
                     }
                 }
@@ -711,7 +707,7 @@ std::optional<token> lexer::next()
                     else
                     {
                         throw lexical_error{
-                          loc,
+                          {start, get_offset()},
                           std::format(
                             "Unknown escape sequence '\\{}'.",
                             c.value())};
@@ -724,7 +720,7 @@ std::optional<token> lexer::next()
                && utils::is_alpha(c.value()))
             {
                 throw lexical_error{
-                  loc,
+                  {start, get_offset()},
                   std::format(
                     "Invalid suffix '{}' on string literal.",
                     c.value())};
@@ -752,12 +748,11 @@ std::optional<token> lexer::next()
         }
 
         auto err = lexical_error{
-          loc,
+          {start, get_offset()},
           std::format(
             "Unexpected character '{}' (0x{:02X})",
             c.value(),
-            static_cast<int>(static_cast<unsigned char>(c.value()))),
-          std::string(1, c.value())};
+            static_cast<int>(static_cast<unsigned char>(c.value())))};
         err.with_label("unexpected character");
 
         if(c.value() == '?')
@@ -784,7 +779,6 @@ std::optional<token> lexer::next()
                && static_cast<unsigned char>(*peek()) == 0xBE)
             {
                 get();
-                err.text = "\xCD\xBE";
                 err.with_help(
                   "did you mean `;`? The Greek question mark (U+037E) "
                   "resembles a semicolon.");
@@ -800,23 +794,23 @@ std::optional<token> lexer::next()
                     const auto u3 = static_cast<unsigned char>(b3);
                     if(u3 == 0x9B)
                     {
-                        err.text = std::string{"\xEF\xBC\x9B", 3};
                         err.did_you_mean = ";";
                     }
                     else if(u3 == 0x9A)
                     {
-                        err.text = std::string{"\xEF\xBC\x9A", 3};
                         err.did_you_mean = ":";
                     }
                     else if(u3 == 0x8C)
                     {
-                        err.text = std::string{"\xEF\xBC\x8C", 3};
                         err.did_you_mean = ",";
                     }
                 }
             }
         }
 
+        // The span covers all consumed bytes, so multi-byte characters
+        // are underlined in full.
+        err.span = {start, get_offset()};
         throw err;
     }
 
@@ -827,11 +821,15 @@ std::optional<token> lexer::next()
             return std::nullopt;
         }
         throw lexical_error{
-          get_location(),
+          {get_offset(), get_offset()},
           "No token parsed."};
     }
 
-    validate_suffix(loc, suffix);
+    validate_suffix({start, get_offset()}, suffix);
+
+    // The token's span ends here; leading whitespace of trailing comments
+    // is not part of the token.
+    const std::size_t token_end = get_offset();
 
     // collect trailing comments after the token, if present on the same line.
     while(true)
@@ -852,21 +850,14 @@ std::optional<token> lexer::next()
             break;
         }
 
-        auto p2 = position;
-        ++p2;
-        if(p2 == input.end())
-        {
-            break;
-        }
-
-        if(*p2 == '/')
+        if(peek_next() == '/')
         {
             trailing_comments.emplace_back(
               parse_line_comment());
             continue;
         }
 
-        if(*p2 == '*')
+        if(peek_next() == '*')
         {
             trailing_comments.emplace_back(
               parse_block_comment());
@@ -878,10 +869,10 @@ std::optional<token> lexer::next()
 
     return slang::token{
       current_token,
-      loc,
+      {start, token_end},
       type,
       suffix,
-      eval(loc, eval_token, type),
+      eval({start, token_end}, eval_token, type),
       has_blank_line_before_token,
       std::move(leading_comments),
       std::move(trailing_comments)};
@@ -901,7 +892,7 @@ token_stream lexer::lex(
     }
 
     tokens.push_back(
-      token::eof(lexer.location));
+      token::eof(lexer.get_offset()));
 
     return token_stream{
       std::move(tokens)};

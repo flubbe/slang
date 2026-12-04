@@ -180,8 +180,8 @@ struct scope
     /** Scope name. */
     std::string name;
 
-    /** Source location of the scope. */
-    source_location loc;
+    /** Source span of the scope. */
+    source_span loc;
 
     /** Symbol bindings. */
     std::unordered_map<
@@ -205,8 +205,8 @@ struct symbol_info
     /** Symbol type. */
     symbol_type type;
 
-    /** Source location, either of the symbol or of the corresponding import statement. */
-    source_location loc;
+    /** Source span, either of the symbol or of the corresponding import statement. */
+    source_span loc;
 
     /** Scope id. */
     scope_id scope;

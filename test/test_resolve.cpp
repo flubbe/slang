@@ -300,7 +300,7 @@ TEST(macro, expansion_distinguishes_definition_and_call_site_contexts)
       {slang::token_stream{std::vector<slang::token>{argument}}},
       call_site_context,
       contexts,
-      slang::source_location{0, 0});
+      slang::source_span{0, 0});
 
     ASSERT_EQ(expanded.size(), 4);
     EXPECT_EQ(expanded[0].s, "{");
@@ -313,7 +313,7 @@ TEST(macro, expansion_distinguishes_definition_and_call_site_contexts)
       {slang::token_stream{std::vector<slang::token>{argument}}},
       call_site_context,
       contexts,
-      slang::source_location{0, 0});
+      slang::source_span{0, 0});
     ASSERT_EQ(second_expansion.size(), 4);
     EXPECT_NE(second_expansion[2].context, expanded[2].context);
 }
@@ -417,7 +417,7 @@ TEST(macro, expansion_uses_branch_specific_parameters)
     slang::syntax_context_table contexts;
     const auto call_site_context = contexts.allocate(slang::root_syntax_context);
 
-    const auto zero = m.expand_macro({}, call_site_context, contexts, slang::source_location{0, 0});
+    const auto zero = m.expand_macro({}, call_site_context, contexts, slang::source_span{0, 0});
     ASSERT_EQ(zero.size(), 3);
     EXPECT_EQ(zero.front().s, "{");
     EXPECT_EQ(zero[1].s, "zero");
@@ -431,7 +431,7 @@ TEST(macro, expansion_uses_branch_specific_parameters)
       {slang::token_stream{std::vector<slang::token>{argument}}},
       call_site_context,
       contexts,
-      slang::source_location{0, 0});
+      slang::source_span{0, 0});
     ASSERT_EQ(one.size(), 3);
     EXPECT_EQ(one.front().s, "{");
     EXPECT_EQ(one[1].s, "argument");
@@ -525,7 +525,7 @@ TEST(macro, token_expansion_rejects_unexpanded_nested_macro_arguments)
 
     EXPECT_FALSE(m.supports_token_expansion(args));
     EXPECT_THROW(
-      m.expand_macro(args, call_site_context, contexts, slang::source_location{0, 0}),
+      m.expand_macro(args, call_site_context, contexts, slang::source_span{0, 0}),
       macro::macro_error);
 }
 
@@ -554,7 +554,7 @@ TEST(macro, token_expansion_rejects_unknown_body_parameter)
         {slang::token_stream{std::vector<slang::token>{argument}}},
         call_site_context,
         contexts,
-        slang::source_location{0, 0}),
+        slang::source_span{0, 0}),
       macro::macro_error);
 }
 
@@ -727,7 +727,7 @@ TEST(macro, local_macro_in_namespace_uses_token_stream)
       {slang::token_stream{std::vector<slang::token>{argument}}},
       call_site_context,
       contexts,
-      slang::source_location{0, 0});
+      slang::source_span{0, 0});
 
     ASSERT_EQ(expanded.size(), 3);
     EXPECT_EQ(expanded.front().s, "{");

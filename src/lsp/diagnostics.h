@@ -62,9 +62,9 @@ struct lsp_diagnostic
 /** Convert compiler diagnostic severity to LSP severity. */
 lsp_diagnostic_severity to_lsp_severity(slang::compiler::diagnostics::severity s);
 
-/** Convert compiler source_span to LSP range. */
+/** Convert a compiler source span to an LSP range. */
 lsp_range to_lsp_range(
-  const slang::compiler::diagnostics::source_span& span,
+  const slang::source_span& span,
   std::string_view source);
 
 /** Return the number of UTF-16 code units in a UTF-8 string. */
@@ -79,11 +79,6 @@ std::size_t position_to_offset(
 lsp_position offset_to_position(
   std::string_view source,
   std::size_t offset);
-
-/** Convert a compiler source location to an LSP position. */
-lsp_position to_lsp_position(
-  std::string_view source,
-  slang::source_location location);
 
 /**
  * Run compiler front-end passes on document source text and return the

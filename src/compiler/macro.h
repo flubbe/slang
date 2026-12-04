@@ -23,7 +23,7 @@
 namespace slang::macro
 {
 
-/** A generic error during macro processing, carrying the call-site location. */
+/** A generic error during macro processing, carrying the call-site span. */
 struct macro_error : public source_error
 {
     using source_error::source_error;
@@ -152,7 +152,7 @@ public:
      * @param call_site Syntax context id of the invocation site (used to tag
      *     substituted argument tokens).
      * @param contexts Syntax context table for allocating expansion contexts.
-     * @param call_loc Source location for generated tokens (e.g. builtin calls).
+     * @param call_loc Source span for generated tokens (e.g. builtin calls).
      * @param separators Separators between macro arguments.
      * @return A token_stream representing the expanded macro body.
      */
@@ -160,7 +160,7 @@ public:
       const std::vector<token_stream>& args,
       syntax_context_id call_site,
       syntax_context_table& contexts,
-      source_location call_loc,
+      source_span call_loc,
       const std::vector<token>& separators = {}) const;
 };
 
