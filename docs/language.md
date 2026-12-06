@@ -30,6 +30,7 @@ Ignoring comments, a program consists of:
 <constants>
 <types>
 <functions>
+<impl-blocks>
 ```
 
 1. Import statements are of the form `import path::to::module`. The path
@@ -174,7 +175,62 @@ Ignoring comments, a program consists of:
       **Note:** Arithmetic works with `i32`, `i64`, `f32` and `f64` types, and others have to be explicitly
       casted.
 
-5. Macros are exported by the module and can be accessed from another module.
+5. Impl blocks associate functions with a type. They are declared via
+
+    ```
+    impl <type-name> {
+        fn <name>(<arg-name1> : <arg-type1>, ..., <arg-nameN> : <arg-typeN>) -> <return-type>
+        {
+            <statement-or-expression1>
+            ...
+            <statement-or-expressionM>
+        }
+        ...
+    }
+    ```
+
+    The functions declared in an impl block are *methods* of the type. They
+    can be called in two ways:
+
+    - With receiver syntax, `<expression>.<method>(<argument1>, ...)` — the
+      expression is passed to the method as its first argument, which is
+      conventionally named `self`. The expression's type must be a struct
+      that has a method with the given name.
+    - Qualified, `<type-name>::<method>(<argument1>, ...)` — the method is
+      looked up on the type. Since no receiver is passed implicitly, any
+      first parameter (e.g. `self`) must be provided explicitly.
+
+    Multiple impl blocks for the same type are allowed. Methods are resolved
+    within the module declaring them; cross-module method calls are not yet
+    supported. Only struct types can have methods (built-in types cannot).
+
+    ### Example
+
+    ```
+    struct Point {
+        x: i32,
+        y: i32
+    };
+
+    impl Point {
+        fn new(x: i32, y: i32) -> Point {
+            return Point { x: x, y: y };
+        }
+
+        fn sum(self: Point) -> i32 {
+            return self.x + self.y;
+        }
+    }
+
+    fn main(args: str[]) -> i32
+    {
+        let p: Point = Point::new(1, 2);
+        std::println(std::format!("sum: {}", p.sum()));
+        return 0;
+    }
+    ```
+
+6. Macros are exported by the module and can be accessed from another module.
    They are defined via
 
    ```
