@@ -39,7 +39,8 @@ static const std::set<std::string> keywords = {
   "fn", "return", 
   "if", "else", 
   "while", "break", "continue",
-  "macro"
+  "macro",
+  "impl"
 };
 // clang-format on
 
@@ -228,6 +229,11 @@ std::unique_ptr<ast::expression> parser::parse_top_level_statement()
         return parse_struct();
     }
 
+    if(current_token->s == "impl")
+    {
+        return parse_impl();
+    }
+
     if(current_token->s == "let")
     {
         throw syntax_error(
@@ -259,7 +265,7 @@ std::unique_ptr<ast::expression> parser::parse_top_level_statement()
                  .with_label("unexpected token");
 
     static const std::vector<std::string> top_level_keywords = {
-      "import", "struct", "const", "fn", "macro"};
+      "import", "struct", "const", "fn", "macro", "impl"};
 
     if(auto hint = diag::find_closest_match(current_token->s, top_level_keywords))
     {
@@ -445,6 +451,92 @@ std::unique_ptr<ast::function_expression> parser::parse_definition()
       loc,
       std::move(proto),
       parse_block(false));
+}
+
+// impl ::= 'impl' identifier '{' function* '}'
+std::unique_ptr<ast::impl_block_expression> parser::parse_impl()
+{
+    source_span loc = current_token->span;
+    get_next_token();    // skip "impl" token.
+
+    if(current_token->type != token_type::identifier)
+    {
+        throw syntax_error(
+          *current_token,
+          std::format(
+            "Expected <identifier>, got {}.",
+            current_token->describe()));
+    }
+
+    token type_name = *current_token;
+    validate_identifier_name(type_name);
+
+    get_next_token();
+
+    if(current_token->s != "{")
+    {
+        throw syntax_error(
+          *current_token,
+          std::format(
+            "Expected '{{', got {}.",
+            current_token->describe()));
+    }
+
+    get_next_token();
+
+    std::vector<std::unique_ptr<ast::function_expression>> methods;
+    while(current_token->s != "}")
+    {
+        if(current_token->type == token_type::eof)
+        {
+            throw syntax_error(
+              current_token->span,
+              "Expected '}' or a function definition; found EOF.")
+              .with_label("expected '}'");
+        }
+
+        if(current_token->s != "fn")
+        {
+            throw syntax_error(
+              *current_token,
+              std::format(
+                "Expected 'fn' in impl block, got {}.",
+                current_token->describe()));
+        }
+
+        auto method = parse_definition();
+
+        if(method->get_body() == nullptr)
+        {
+            throw syntax_error(
+              *current_token,
+              "Expected a function body in impl block.")
+              .with_label("expected function body");
+        }
+
+        // NOTE parse_definition leaves the body's closing brace to the
+        //      caller (the top-level parser loop consumes it); consume it
+        //      here, since the impl block's loop needs to see the block's
+        //      closing brace.
+        if(current_token->s != "}")
+        {
+            throw syntax_error(
+              *current_token,
+              std::format(
+                "Expected '}}', got {}.",
+                current_token->describe()));
+        }
+        get_next_token();
+
+        methods.push_back(std::move(method));
+    }
+
+    // NOTE The closing '}' is left as the current token, like
+    //      parse_definition does: the top-level parser loop consumes it.
+    return std::make_unique<ast::impl_block_expression>(
+      loc,
+      std::move(type_name),
+      std::move(methods));
 }
 
 // variable_decl ::= 'let' identifier ':' identifier
@@ -1198,6 +1290,59 @@ std::unique_ptr<ast::expression> parser::parse_bin_op_rhs(
         // that compound expressions start at their first token.
         source_span loc = lhs->get_span();
 
+        // Method call: a member access followed by '(' — e.g., `p.length(1)`.
+        // Desugars into a call expression that takes the accessed expression
+        // as receiver; the method symbol is resolved during type checking.
+        if(current_token->s == "("
+           && !completion.enabled
+           && lhs->get_id() == ast::node_identifier::access_expression)
+        {
+            auto* access = lhs->as_access_expression();
+
+            auto* member_expr = access->get_right_expression();
+            if(!member_expr->is_variable_reference())
+            {
+                throw syntax_error(
+                  *current_token,
+                  "Expected <identifier> after '.'.");
+            }
+
+            token method_name = member_expr->as_variable_reference()->get_name_token();
+
+            get_next_token();    // skip "("
+
+            std::vector<std::unique_ptr<ast::expression>> args;
+            if(current_token->s != ")")
+            {
+                while(true)
+                {
+                    args.emplace_back(parse_expression());
+
+                    if(current_token->s == ")")
+                    {
+                        break;
+                    }
+
+                    if(current_token->s != ",")
+                    {
+                        throw syntax_error(
+                          *current_token,
+                          "Expected ')' or ','.");
+                    }
+
+                    get_next_token();
+                }
+            }
+            get_next_token();    // skip ")"
+
+            lhs = std::make_unique<ast::call_expression>(
+              std::move(method_name),
+              std::move(args),
+              access->take_left_expression());
+
+            continue;
+        }
+
         int tok_prec = get_token_precedence();
         if(tok_prec < prec)
         {
@@ -1251,9 +1396,26 @@ std::unique_ptr<ast::expression> parser::parse_bin_op_rhs(
         }
         else if(is_access)
         {
-            lhs = std::make_unique<ast::access_expression>(
-              std::move(lhs),
-              std::move(rhs));
+            // NOTE If the member access was followed by a call (e.g.,
+            //      `(p).m(1)` or `arr[0].m(1)`), the member has already been
+            //      parsed as a call by parse_identifier_expression. Turn it
+            //      into a method call with the accessed expression as
+            //      receiver.
+            if(rhs->is_call_expression())
+            {
+                auto* call = rhs->as_call_expression();
+                lhs = std::make_unique<ast::call_expression>(
+                  call->get_callee(),
+                  call->take_args(),
+                  std::move(lhs),
+                  call->take_index_expr());
+            }
+            else
+            {
+                lhs = std::make_unique<ast::access_expression>(
+                  std::move(lhs),
+                  std::move(rhs));
+            }
 
             if(current_token->s == "as")
             {

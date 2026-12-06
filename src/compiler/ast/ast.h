@@ -1268,6 +1268,13 @@ public:
         return lhs.get();
     }
 
+    /** Move out the left-hand side expression. */
+    [[nodiscard]]
+    std::unique_ptr<expression> take_left_expression()
+    {
+        return std::move(lhs);
+    }
+
     /** Get the left-hand side expression. */
     [[nodiscard]]
     const expression* get_left_expression() const
@@ -3145,6 +3152,130 @@ public:
     {
         return body.get();
     }
+
+    /**
+     * Collect names as a method of the given type.
+     *
+     * The method symbol is declared under the qualified name
+     * `<type-name>::<method-name>`, and is bound in the current scope under
+     * that qualified name (methods are not resolvable by their unqualified
+     * name). The method's prototype and body are collected as for a regular
+     * function.
+     *
+     * @param ctx The collection context.
+     * @param type_name The name of the type the method belongs to.
+     * @returns Returns the method's symbol id.
+     */
+    sema::symbol_id collect_names_as_method(
+      co::context& ctx,
+      const std::string& type_name);
+};
+
+/** Impl blocks, declaring methods associated with a type. */
+class impl_block_expression : public expression
+{
+    /** The type the methods belong to. */
+    token type_name;
+
+    /** The block's methods. */
+    std::vector<std::unique_ptr<function_expression>> methods;
+
+public:
+    /** Set the super class. */
+    using super = expression;
+
+    /** Defaulted and deleted constructors. */
+    impl_block_expression() = default;
+    impl_block_expression(const impl_block_expression& other)
+    : super{other}
+    , type_name{other.type_name}
+    , methods{other.methods
+              | std::views::transform(
+                [](const auto& ptr)
+                {
+                    return std::make_unique<function_expression>(*ptr);
+                })
+              | std::ranges::to<std::vector>()}
+    {
+    }
+    impl_block_expression(impl_block_expression&&) = default;
+
+    /** Assignment operators. */
+    impl_block_expression& operator=(const impl_block_expression&) = delete;
+    impl_block_expression& operator=(impl_block_expression&&) = default;
+
+    /**
+     * Construct an impl block.
+     *
+     * @param span The source span.
+     * @param type_name The name of the type the methods belong to.
+     * @param methods The block's methods.
+     */
+    impl_block_expression(
+      source_span span,
+      token type_name,
+      std::vector<std::unique_ptr<function_expression>> methods)
+    : expression{span}
+    , type_name{std::move(type_name)}
+    , methods{std::move(methods)}
+    {
+    }
+
+    [[nodiscard]]
+    node_identifier get_id() const override
+    {
+        return node_identifier::impl_block_expression;
+    }
+
+    [[nodiscard]] std::unique_ptr<expression> clone() const override;
+    void serialize(archive& ar) override;
+
+    void generate_code(cg::context& ctx) const override;
+    void collect_names(co::context& ctx) override;
+    void resolve_names(rs::context& ctx) override;
+    std::optional<ty::type_id> type_check(
+      ty::context& ctx,
+      sema::env& env) override;
+    [[nodiscard]] std::string to_string() const override;
+
+    [[nodiscard]]
+    std::vector<expression*> get_children() override
+    {
+        std::vector<expression*> children;
+        children.reserve(methods.size());
+
+        for(auto& m: methods)
+        {
+            children.emplace_back(m.get());
+        }
+        return children;
+    }
+    [[nodiscard]]
+    std::vector<const expression*> get_children() const override
+    {
+        std::vector<const expression*> children;
+        children.reserve(methods.size());
+
+        for(const auto& m: methods)
+        {
+            children.emplace_back(m.get());
+        }
+        return children;
+    }
+
+    /** Get the type name. */
+    [[nodiscard]]
+    const token& get_type_name() const
+    {
+        return type_name;
+    }
+
+    /** Get the block's methods. */
+    [[nodiscard]]
+    const std::vector<std::unique_ptr<function_expression>>& get_methods() const
+    {
+        return methods;
+    }
 };
 
 /** Function calls. */
@@ -3155,6 +3286,14 @@ class call_expression : public expression
 
     /** The function's arguments. */
     std::vector<std::unique_ptr<expression>> args;
+
+    /**
+     * The receiver expression, for method calls of the form
+     * `receiver.method(args)`. The receiver is passed to the method as its
+     * first argument. Set during parsing; the method symbol is resolved
+     * during type checking.
+     */
+    std::unique_ptr<expression> receiver;
 
     /** An optional index expression for return value array access. */
     std::unique_ptr<expression> index_expr;
@@ -3181,6 +3320,7 @@ public:
                  return ptr->clone();
              })
            | std::ranges::to<std::vector>()}
+    , receiver{other.receiver ? other.receiver->clone() : nullptr}
     , index_expr{other.index_expr ? other.index_expr->clone() : nullptr}
     , return_type{other.return_type}
     {
@@ -3196,15 +3336,18 @@ public:
      *
      * @param callee The callee's name.
      * @param args The argument expressions.
+     * @param receiver The receiver expression, for method calls.
      * @param index_expr Index expression for array access.
      */
     call_expression(
       token callee,
       std::vector<std::unique_ptr<expression>> args,
+      std::unique_ptr<expression> receiver = nullptr,
       std::unique_ptr<expression> index_expr = nullptr)
     : expression{callee.span}
     , callee{std::move(callee)}
     , args{std::move(args)}
+    , receiver{std::move(receiver)}
     , index_expr{std::move(index_expr)}
     {
     }
@@ -3246,8 +3389,12 @@ public:
     std::vector<expression*> get_children() override
     {
         std::vector<expression*> children;
-        children.reserve(args.size());
+        children.reserve(args.size() + 2);
 
+        if(receiver)
+        {
+            children.emplace_back(receiver.get());
+        }
         for(auto& e: args)
         {
             children.emplace_back(e.get());
@@ -3262,8 +3409,12 @@ public:
     std::vector<const expression*> get_children() const override
     {
         std::vector<const expression*> children;
-        children.reserve(args.size());
+        children.reserve(args.size() + 2);
 
+        if(receiver)
+        {
+            children.emplace_back(receiver.get());
+        }
         for(auto& e: args)
         {
             children.emplace_back(e.get());
@@ -3273,6 +3424,13 @@ public:
             children.emplace_back(index_expr.get());
         }
         return children;
+    }
+
+    /** Whether this is a method call with a receiver expression. */
+    [[nodiscard]]
+    bool has_receiver() const
+    {
+        return receiver != nullptr;
     }
 
     /** Return the callee's token/name. */
@@ -3297,6 +3455,20 @@ public:
             children.emplace_back(e.get());
         }
         return children;
+    }
+
+    /** Move out the argument expressions. */
+    [[nodiscard]]
+    std::vector<std::unique_ptr<expression>> take_args()
+    {
+        return std::move(args);
+    }
+
+    /** Move out the index expression, if any. */
+    [[nodiscard]]
+    std::unique_ptr<expression> take_index_expr()
+    {
+        return std::move(index_expr);
     }
 };
 

@@ -254,6 +254,11 @@ protected:
       ast::function_expression>
       parse_definition();
 
+    /** Parse an impl block. */
+    std::unique_ptr<
+      ast::impl_block_expression>
+      parse_impl();
+
     /** Parse a variable declaration. */
     std::unique_ptr<
       ast::variable_declaration_expression>

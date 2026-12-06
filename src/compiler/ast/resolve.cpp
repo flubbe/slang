@@ -378,30 +378,39 @@ void call_expression::resolve_names(rs::context& ctx)
           "No scope information available for function call."};
     }
 
-    const auto name = get_qualified_callee_name();
-
-    symbol_id = ctx.resolve(
-      name,
-      sema::symbol_type::function,
-      scope_id.value(),
-      callee.context);
-    if(!symbol_id.has_value())
+    if(receiver)
     {
-        auto& d = ctx.get_diagnostics().report_error(
-          ctx.get_filename(),
-          callee.span,
-          std::format(
-            "unknown function `{}`",
-            name));
-        d.with_label("unknown function");
+        // NOTE Method calls are resolved by receiver type during type
+        //      checking, not by name.
+        receiver->resolve_names(ctx);
+    }
+    else
+    {
+        const auto name = get_qualified_callee_name();
 
-        auto candidates = ctx.get_visible_symbol_names(scope_id.value(), sema::symbol_type::function);
-        if(auto hint = diag::find_closest_match(name, candidates))
+        symbol_id = ctx.resolve(
+          name,
+          sema::symbol_type::function,
+          scope_id.value(),
+          callee.context);
+        if(!symbol_id.has_value())
         {
-            d.with_help(
+            auto& d = ctx.get_diagnostics().report_error(
+              ctx.get_filename(),
+              callee.span,
               std::format(
-                "did you mean `{}`?",
-                *hint));
+                "unknown function `{}`",
+                name));
+            d.with_label("unknown function");
+
+            auto candidates = ctx.get_visible_symbol_names(scope_id.value(), sema::symbol_type::function);
+            if(auto hint = diag::find_closest_match(name, candidates))
+            {
+                d.with_help(
+                  std::format(
+                    "did you mean `{}`?",
+                    *hint));
+            }
         }
     }
 

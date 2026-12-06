@@ -63,7 +63,9 @@ enum class node_identifier : std::uint8_t
 
     format_macro_expression,
 
-    last = format_macro_expression
+    impl_block_expression,
+
+    last = impl_block_expression
 };
 
 /**
