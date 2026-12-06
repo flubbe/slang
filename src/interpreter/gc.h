@@ -413,6 +413,9 @@ class garbage_collector
     /** Whether a GC run is requested. */
     bool gc_run_requested{false};
 
+    /** Number of GC runs since construction. */
+    std::size_t gc_run_count{0};
+
     /** Type layouts. */
     std::unordered_map<std::size_t, std::pair<std::string, std::vector<std::size_t>>> type_layouts;
 
@@ -849,6 +852,12 @@ public:
     bool is_run_requested() const
     {
         return gc_run_requested;
+    }
+
+    /** Number of GC runs since construction. */
+    std::size_t run_count() const
+    {
+        return gc_run_count;
     }
 };
 
