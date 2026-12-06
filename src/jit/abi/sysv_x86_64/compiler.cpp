@@ -1766,6 +1766,27 @@ bool has_pending_exception(
            && frame->pending_exception != nullptr;
 }
 
+void run_gc_safepoint(
+  stack_frame* frame) noexcept
+{
+    try
+    {
+        if(frame != nullptr
+           && frame->gc != nullptr
+           && frame->gc->is_run_requested())
+        {
+            frame->gc->run();
+        }
+    }
+    catch(...)
+    {
+        if(frame->pending_exception == nullptr)
+        {
+            frame->pending_exception = std::current_exception();
+        }
+    }
+}
+
 template<typename T>
 T divide_or_remainder(
   T dividend,
@@ -2132,6 +2153,17 @@ jit_function jit_compiler::compile(
         emitter.jcc_rel32(condition_code::not_equal);
     };
 
+    // NOTE The safepoint clobbers the scratch registers, but branches do not
+    //      keep live values in registers (operands live on the operand stack).
+    const auto emit_safepoint = [&]
+    {
+        emitter.mov_r64(cpu_registers::RDI, frame_register);
+        emitter.mov_imm64(
+          lhs_register,
+          reinterpret_cast<std::uintptr_t>(&run_gc_safepoint));    // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+        emitter.call_reg(lhs_register);
+    };
+
     /*
      * Compile bytecode.
      */
@@ -2186,6 +2218,9 @@ jit_function jit_compiler::compile(
         {
             vle_int label_id;
             input & label_id;
+
+            emit_safepoint();
+
             const auto fixup = emitter.code.size();
             emitter.jmp_rel32();
             branch_fixups.push_back(
@@ -2207,6 +2242,8 @@ jit_function jit_compiler::compile(
             vle_int then_label;
             vle_int else_label;
             input & then_label & else_label;
+
+            emit_safepoint();
 
             const auto condition_offset =
               checked_displacement(

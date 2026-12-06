@@ -539,6 +539,29 @@ set_jit_test_properties("slang gc interface" APPEND PROPERTY FIXTURES_REQUIRED g
 set_jit_test_properties("slang gc interface" APPEND PROPERTY FIXTURES_REQUIRED gc_interface)
 
 #
+# GC branch safepoint test
+#
+
+add_my_test("slang gc safepoint (default, compile)" ${CMAKE_BINARY_DIR}/slang compile test/test_gc_safepoint)
+add_my_test("slang gc safepoint (default, run)" ${CMAKE_BINARY_DIR}/slang run test/test_gc_safepoint)
+
+set_property(
+    TEST "slang gc safepoint (default, compile)"
+    APPEND PROPERTY FIXTURES_REQUIRED "needs_std;gc_module"
+)
+set_property(
+    TEST "slang gc safepoint (default, run)"
+    APPEND PROPERTY FIXTURES_REQUIRED "needs_std;gc_safepoint"
+)
+set_tests_properties(
+    "slang gc safepoint (default, compile)"
+    PROPERTIES FIXTURES_SETUP gc_safepoint
+)
+
+add_jit_compile_test("slang gc safepoint" TRUE test/test_gc_safepoint)
+set_jit_test_properties("slang gc safepoint" APPEND PROPERTY FIXTURES_REQUIRED gc_module)
+
+#
 # Examples
 #
 
