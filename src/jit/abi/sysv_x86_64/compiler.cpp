@@ -2073,6 +2073,38 @@ void emit_binary(
     }
 }
 
+void emit_safepoint(
+  instruction_emitter& emitter)
+{
+    emitter.mov_r64(
+      cpu_registers::RDI,
+      frame_register);
+    emitter.mov_imm64(
+      lhs_register,
+      reinterpret_cast<std::uintptr_t>(&run_gc_safepoint));    // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+    emitter.call_reg(lhs_register);
+}
+
+void emit_exception_guard(
+  instruction_emitter& emitter,
+  std::vector<std::size_t>& exception_fixups)
+{
+    emitter.mov_r64(
+      cpu_registers::RDI,
+      frame_register);
+    emitter.mov_imm64(
+      lhs_register,
+      reinterpret_cast<std::uintptr_t>(&has_pending_exception));    // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+    emitter.call_reg(lhs_register);
+    emitter.test_r32(
+      lhs_register,
+      lhs_register);
+
+    const auto instruction_index = emitter.code.size();
+    emitter.jcc_rel32(condition_code::not_equal);
+    exception_fixups.push_back(instruction_index);
+}
+
 }    // namespace
 
 jit_function jit_compiler::create_jit_function(
@@ -2141,29 +2173,6 @@ jit_function jit_compiler::compile(
       frame_register,
       checked_displacement(stack_member_offset));
 
-    const auto emit_exception_guard = [&]
-    {
-        emitter.mov_r64(cpu_registers::RDI, frame_register);
-        emitter.mov_imm64(
-          lhs_register,
-          reinterpret_cast<std::uintptr_t>(&has_pending_exception));    // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
-        emitter.call_reg(lhs_register);
-        emitter.test_r32(lhs_register, lhs_register);
-        exception_fixups.push_back(emitter.code.size());
-        emitter.jcc_rel32(condition_code::not_equal);
-    };
-
-    // NOTE The safepoint clobbers the scratch registers, but branches do not
-    //      keep live values in registers (operands live on the operand stack).
-    const auto emit_safepoint = [&]
-    {
-        emitter.mov_r64(cpu_registers::RDI, frame_register);
-        emitter.mov_imm64(
-          lhs_register,
-          reinterpret_cast<std::uintptr_t>(&run_gc_safepoint));    // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
-        emitter.call_reg(lhs_register);
-    };
-
     /*
      * Compile bytecode.
      */
@@ -2219,7 +2228,7 @@ jit_function jit_compiler::compile(
             vle_int label_id;
             input & label_id;
 
-            emit_safepoint();
+            emit_safepoint(emitter);
 
             const auto fixup = emitter.code.size();
             emitter.jmp_rel32();
@@ -2243,7 +2252,7 @@ jit_function jit_compiler::compile(
             vle_int else_label;
             input & then_label & else_label;
 
-            emit_safepoint();
+            emit_safepoint(emitter);
 
             const auto condition_offset =
               checked_displacement(
