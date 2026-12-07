@@ -2076,12 +2076,15 @@ void emit_binary(
 void emit_safepoint(
   instruction_emitter& emitter)
 {
+    const auto helper_address = reinterpret_cast<std::uintptr_t>(&run_gc_safepoint);    // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+
+    // set up parameters and call the helper.
     emitter.mov_r64(
       cpu_registers::RDI,
       frame_register);
     emitter.mov_imm64(
       lhs_register,
-      reinterpret_cast<std::uintptr_t>(&run_gc_safepoint));    // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+      static_cast<std::uint64_t>(helper_address));
     emitter.call_reg(lhs_register);
 }
 
