@@ -2092,12 +2092,15 @@ void emit_exception_guard(
   instruction_emitter& emitter,
   std::vector<std::size_t>& exception_fixups)
 {
+    const auto helper_address = reinterpret_cast<std::uintptr_t>(&has_pending_exception);    // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+
+    // set up parameters and call the helper.
     emitter.mov_r64(
       cpu_registers::RDI,
       frame_register);
     emitter.mov_imm64(
       lhs_register,
-      reinterpret_cast<std::uintptr_t>(&has_pending_exception));    // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+      static_cast<std::iomt64_t>(helper_address));
     emitter.call_reg(lhs_register);
     emitter.test_r32(
       lhs_register,
