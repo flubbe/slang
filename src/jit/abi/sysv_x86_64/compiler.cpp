@@ -2100,7 +2100,7 @@ void emit_exception_guard(
       frame_register);
     emitter.mov_imm64(
       lhs_register,
-      static_cast<std::iomt64_t>(helper_address));
+      static_cast<std::uint64_t>(helper_address));
     emitter.call_reg(lhs_register);
     emitter.test_r32(
       lhs_register,
