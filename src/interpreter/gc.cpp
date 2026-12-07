@@ -306,6 +306,7 @@ void garbage_collector::run()
     GC_LOG("------- run -------");
 
     gc_run_requested = false;
+    ++gc_run_count;
 
     std::size_t object_set_size = objects.size();
 

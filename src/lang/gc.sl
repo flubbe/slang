@@ -37,3 +37,7 @@ fn threshold_bytes() -> i32;
 /** Growth factor for the live set that triggers a GC run. */
 #[native(lib = "gc")]
 fn growth_factor() -> f32;
+
+/** Get the number of garbage collector runs since startup. */
+#[native(lib = "gc")]
+fn run_count() -> i32;
