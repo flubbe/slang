@@ -281,6 +281,14 @@ public:
      */
     virtual class macro_invocation* as_macro_invocation();
 
+    /**
+     * Get the expression as a macro invocation expression.
+     *
+     * @throws Throws a `internal_error` if the expression is not a macro invocation.
+     */
+    [[nodiscard]]
+    virtual const class macro_invocation* as_macro_invocation() const;
+
     /** Whether this is a literal. */
     [[nodiscard]]
     bool is_literal() const
@@ -1107,6 +1115,12 @@ public:
     macro_invocation* as_macro_invocation() override
     {
         update_namespace();
+        return expr->as_macro_invocation();
+    }
+
+    [[nodiscard]]
+    const macro_invocation* as_macro_invocation() const override
+    {
         return expr->as_macro_invocation();
     }
 
@@ -3391,6 +3405,12 @@ public:
 
     [[nodiscard]]
     macro_invocation* as_macro_invocation() override
+    {
+        return this;
+    }
+
+    [[nodiscard]]
+    const macro_invocation* as_macro_invocation() const override
     {
         return this;
     }

@@ -153,6 +153,11 @@ macro_invocation* expression::as_macro_invocation()
     throw internal_error{span, "Expression is not a macro invocation."};
 }
 
+const macro_invocation* expression::as_macro_invocation() const
+{
+    throw internal_error{span, "Expression is not a macro invocation."};
+}
+
 literal_expression* expression::as_literal()
 {
     throw internal_error{span, "Expression is not a literal."};
