@@ -535,7 +535,7 @@ std::optional<lsp_location> find_definition(
                     || id == slang::ast::node_identifier::constant_declaration_expression)
             {
                 const auto* ne = expr->as_named_expression();
-                if(ne && ne->get_name() == target_name)
+                if(ne->get_name() == target_name)
                 {
                     found_range = range_of_token(ne->get_name_token(), source);
                     return;
@@ -544,7 +544,7 @@ std::optional<lsp_location> find_definition(
             else if(id == slang::ast::node_identifier::macro_expression)
             {
                 const auto* ne = expr->as_named_expression();
-                if(ne && ne->get_name() == target_name)
+                if(ne->get_name() == target_name)
                 {
                     found_range = range_of_token(ne->get_name_token(), source);
                     return;
