@@ -197,3 +197,40 @@ def test_hover_struct_member_and_array_length(lsp: client.LspClient) -> None:
     len_res = _hover(lsp, uri, line=7, character=16)
     assert "str[].length" in len_res["contents"]["value"]
     assert "i32" in len_res["contents"]["value"]
+
+
+def test_hover_macro_and_variable_after_macro(lsp: client.LspClient) -> None:
+    uri = _open_fixture(lsp, "hover_macro.sl")
+    source = _fixture("hover_macro.sl").read_text(encoding="utf-8")
+    lines = source.splitlines()
+
+    # Hovering the std::format! macro invocation shows the macro's doc.
+    fmt_line = next(
+        i
+        for i, line in enumerate(lines)
+        if "format!" in line and not line.strip().startswith("//")
+    )
+    fmt_character = lines[fmt_line].index("format!") + 3
+    fmt_res = _hover(lsp, uri, fmt_line, fmt_character)
+    assert "format!" in fmt_res["contents"]["value"]
+    assert "String formatting macro." in fmt_res["contents"]["value"]
+
+    # A macro invocation must not abort the analysis: the variable after
+    # the macro call still resolves its type, both at declaration and use.
+    decl_line = next(
+        i
+        for i, line in enumerate(lines)
+        if "cur_bytes: i32" in line and not line.strip().startswith("//")
+    )
+    decl_character = lines[decl_line].index("cur_bytes") + 4
+    decl_res = _hover(lsp, uri, decl_line, decl_character)
+    assert "cur_bytes: i32" in decl_res["contents"]["value"]
+
+    use_line = next(
+        i
+        for i, line in enumerate(lines)
+        if line.strip().startswith("return cur_bytes")
+    )
+    use_character = lines[use_line].index("cur_bytes") + 4
+    use_res = _hover(lsp, uri, use_line, use_character)
+    assert "cur_bytes: i32" in use_res["contents"]["value"]
