@@ -229,6 +229,55 @@ TEST(lexer, operators)
     EXPECT_EQ(tokens[19].s, "=");
 }
 
+TEST(lexer, delimiter_types)
+{
+    // Operators and punctuation carry the delimiter type, while
+    // identifiers and literals keep their specific types.
+    const std::string test_string = "let x: i32 = a + (b) [c];";
+
+    slang::lexer lexer{test_string};
+    std::vector<slang::token> tokens;
+
+    std::optional<slang::token> t;
+    while((t = lexer.next()).has_value())
+    {
+        tokens.push_back(*t);
+    }
+    EXPECT_TRUE(lexer.eof());
+
+    // clang-format off
+    const std::vector<std::pair<std::string_view, slang::token_type>> expected = {
+      {"let", slang::token_type::identifier},
+      {"x",   slang::token_type::identifier},
+      {":",   slang::token_type::delimiter},
+      {"i32", slang::token_type::identifier},
+      {"=",   slang::token_type::delimiter},
+      {"a",   slang::token_type::identifier},
+      {"+",   slang::token_type::delimiter},
+      {"(",   slang::token_type::delimiter},
+      {"b",   slang::token_type::identifier},
+      {")",   slang::token_type::delimiter},
+      {"[",   slang::token_type::delimiter},
+      {"c",   slang::token_type::identifier},
+      {"]",   slang::token_type::delimiter},
+      {";",   slang::token_type::delimiter}};
+    // clang-format on
+
+    ASSERT_EQ(tokens.size(), expected.size());
+    if(tokens.size() != expected.size())
+    {
+        GTEST_SKIP();
+    }
+
+    for(std::size_t i = 0; i < tokens.size(); ++i)
+    {
+        EXPECT_EQ(tokens[i].s, std::string{expected[i].first})
+          << "token " << i;
+        EXPECT_EQ(tokens[i].type, expected[i].second)
+          << "token " << i;
+    }
+}
+
 TEST(lexer, int_literals)
 {
     constexpr auto TOKEN_COUNT = 5;    // token count in the following string.

@@ -87,7 +87,7 @@ def test_completion_imported_struct_members_e2e(lsp: client.LspClient) -> None:
         "\n"
         "fn inspect() -> i32 {\n"
         '    let res: std::result = std::parse_i32("42");\n'
-        "    if(res.) {\n"
+        "    if (res.) {\n"
         "        return 1;\n"
         "    }\n"
         "    return 0;\n"
@@ -99,7 +99,7 @@ def test_completion_imported_struct_members_e2e(lsp: client.LspClient) -> None:
     )
     lsp.wait_for_diagnostics(timeout=2.0)
 
-    items = _complete(lsp, uri, line=4, character=11)
+    items = _complete(lsp, uri, line=4, character=12)
     labels = {item["label"]: item for item in items}
     assert "ok" in labels
     assert "value" in labels

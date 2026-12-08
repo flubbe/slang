@@ -18,10 +18,12 @@
 
 #include "compiler/ast/ast.h"
 #include "compiler/collect.h"
+#include "compiler/codegen/codegen.h"
 #include "compiler/constant.h"
 #include "compiler/diagnostics.h"
 #include "compiler/lexer.h"
 #include "compiler/loader.h"
+#include "compiler/lowering.h"
 #include "compiler/macro.h"
 #include "compiler/parser.h"
 #include "compiler/resolve.h"
@@ -33,6 +35,7 @@
 #include "utils.h"
 
 namespace ast = slang::ast;
+namespace cg = slang::codegen;
 namespace co = slang::collect;
 namespace const_ = slang::const_;
 namespace diag = slang::compiler::diagnostics;
@@ -40,6 +43,7 @@ namespace ld = slang::loader;
 namespace macro = slang::macro;
 namespace rs = slang::resolve;
 namespace sema = slang::sema;
+namespace tl = slang::lowering;
 namespace ty = slang::typing;
 namespace fs = std::filesystem;
 
@@ -396,7 +400,8 @@ std::optional<lsp_location> find_definition(
 
     const auto* tok = find_token_at(stream.data(), source, pos);
     if(!tok
-       || tok->type != slang::token_type::identifier)
+       || (tok->type != slang::token_type::identifier
+           && tok->type != slang::token_type::macro_name))
     {
         return std::nullopt;
     }
@@ -443,7 +448,8 @@ std::optional<lsp_location> find_definition(
 
                 for(const auto& module_token: module_stream.data())
                 {
-                    if(module_token.type == slang::token_type::identifier
+                    if((module_token.type == slang::token_type::identifier
+                        || module_token.type == slang::token_type::macro_name)
                        && module_token.s == qualified_target->second)
                     {
                         return lsp_location{
@@ -529,7 +535,16 @@ std::optional<lsp_location> find_definition(
                     || id == slang::ast::node_identifier::constant_declaration_expression)
             {
                 const auto* ne = expr->as_named_expression();
-                if(ne && ne->get_name() == target_name)
+                if(ne->get_name() == target_name)
+                {
+                    found_range = range_of_token(ne->get_name_token(), source);
+                    return;
+                }
+            }
+            else if(id == slang::ast::node_identifier::macro_expression)
+            {
+                const auto* ne = expr->as_named_expression();
+                if(ne->get_name() == target_name)
                 {
                     found_range = range_of_token(ne->get_name_token(), source);
                     return;
@@ -566,6 +581,13 @@ std::optional<lsp_location> find_definition(
         const_::env constants;
         macro::env macros;
         ty::context type_context{diagnostics, uri};
+        tl::context lowering_context{type_context};
+        cg::context codegen_context{
+          environment,
+          constants,
+          lowering_context,
+          diagnostics,
+          uri};
         co::context collector{environment};
         rs::context resolver{
           environment,
@@ -580,6 +602,23 @@ std::optional<lsp_location> find_definition(
             root->collect_names(collector);
             resolver.resolve_imports(loader);
             root->resolve_names(resolver);
+
+            // Expand macros before type checking, mirroring the compile
+            // driver: an unexpanded macro invocation aborts type checking
+            // (and thus hides type information needed for navigation).
+            root->collect_macros(environment, macros);
+            do
+            {
+                resolver.resolve_imports(loader);
+            } while(root->expand_macros(
+              collector,
+              resolver,
+              codegen_context,
+              macros,
+              environment.syntax_contexts));
+
+            root->resolve_names(resolver);
+
             root->declare_types(type_context, environment);
             root->define_types(type_context);
             root->declare_functions(type_context, environment);
@@ -668,6 +707,15 @@ std::optional<lsp_location> find_definition(
                     }
                     else if(id == ast::node_identifier::variable_declaration_expression
                             || id == ast::node_identifier::constant_declaration_expression)
+                    {
+                        const auto* ne = expr->as_named_expression();
+                        if(ne->get_name() == sym_name)
+                        {
+                            found = range_of_token(ne->get_name_token(), file_source);
+                            return;
+                        }
+                    }
+                    else if(id == ast::node_identifier::macro_expression)
                     {
                         const auto* ne = expr->as_named_expression();
                         if(ne->get_name() == sym_name)
@@ -800,6 +848,23 @@ std::optional<lsp_location> find_definition(
             {
                 const auto* call = static_cast<const ast::call_expression*>(target_expr);
                 const std::string qualified_name = call->get_qualified_callee_name();
+                const auto sep = qualified_name.rfind("::");
+
+                if(sep != std::string::npos)
+                {
+                    const std::string mod_name = qualified_name.substr(0, sep);
+                    const std::string sym_name = qualified_name.substr(sep + 2);
+                    if(auto loc = search_module_source(mod_name, sym_name, {}))
+                    {
+                        return loc;
+                    }
+                }
+            }
+
+            if(target_expr->is_macro_invocation())
+            {
+                const auto* macro_inv = target_expr->as_macro_invocation();
+                const std::string qualified_name = macro_inv->get_qualified_callee_name();
                 const auto sep = qualified_name.rfind("::");
 
                 if(sep != std::string::npos)
@@ -963,7 +1028,8 @@ std::vector<lsp_location> find_references(
 
     const auto* target_tok = find_token_at(stream.data(), source, pos);
     if(!target_tok
-       || target_tok->type != slang::token_type::identifier)
+       || (target_tok->type != slang::token_type::identifier
+           && target_tok->type != slang::token_type::macro_name))
     {
         return result;
     }
@@ -974,7 +1040,8 @@ std::vector<lsp_location> find_references(
 
     for(const auto& tok: stream.data())
     {
-        if(tok.type == slang::token_type::identifier
+        if((tok.type == slang::token_type::identifier
+            || tok.type == slang::token_type::macro_name)
            && tok.s == target_name)
         {
             auto range = range_of_token(tok, source);

@@ -825,6 +825,13 @@ std::optional<token> lexer::next()
           "No token parsed."};
     }
 
+    // Operators and punctuation are the only tokens that reach this point
+    // without an explicit type; all other branches set one above.
+    if(type == token_type::unknown)
+    {
+        type = token_type::delimiter;
+    }
+
     validate_suffix({start, get_offset()}, suffix);
 
     // The token's span ends here; leading whitespace of trailing comments

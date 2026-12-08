@@ -20,10 +20,12 @@
 
 #include "compiler/ast/ast.h"
 #include "compiler/collect.h"
+#include "compiler/codegen/codegen.h"
 #include "compiler/constant.h"
 #include "compiler/diagnostics.h"
 #include "compiler/lexer.h"
 #include "compiler/loader.h"
+#include "compiler/lowering.h"
 #include "compiler/macro.h"
 #include "compiler/parser.h"
 #include "compiler/resolve.h"
@@ -36,6 +38,7 @@
 #include "../utils.h"
 
 namespace ast = slang::ast;
+namespace cg = slang::codegen;
 namespace co = slang::collect;
 namespace const_ = slang::const_;
 namespace diag = slang::compiler::diagnostics;
@@ -44,6 +47,7 @@ namespace module_ = slang::module_;
 namespace macro = slang::macro;
 namespace rs = slang::resolve;
 namespace sema = slang::sema;
+namespace tl = slang::lowering;
 namespace ty = slang::typing;
 namespace fs = std::filesystem;
 
@@ -372,6 +376,13 @@ std::vector<completion_item> get_member_completions(
         const_::env constants;
         macro::env macros;
         ty::context type_context{diagnostics, uri};
+        tl::context lowering_context{type_context};
+        cg::context codegen_context{
+          environment,
+          constants,
+          lowering_context,
+          diagnostics,
+          uri};
         co::context collector{environment};
         rs::context resolver{
           environment,
@@ -386,6 +397,23 @@ std::vector<completion_item> get_member_completions(
             root->collect_names(collector);
             resolver.resolve_imports(loader);
             root->resolve_names(resolver);
+
+            // Expand macros before type checking, mirroring the compile
+            // driver: an unexpanded macro invocation aborts type checking
+            // (and thus hides type information needed for completion).
+            root->collect_macros(environment, macros);
+            do
+            {
+                resolver.resolve_imports(loader);
+            } while(root->expand_macros(
+              collector,
+              resolver,
+              codegen_context,
+              macros,
+              environment.syntax_contexts));
+
+            root->resolve_names(resolver);
+
             root->declare_types(type_context, environment);
             root->define_types(type_context);
             root->declare_functions(type_context, environment);

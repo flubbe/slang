@@ -448,4 +448,100 @@ TEST(hover, format_function_omits_kind_word)
     EXPECT_TRUE(json.find("function") == std::string::npos);
 }
 
+TEST(hover, macro_invocation_shows_doc_comment)
+{
+    const std::string source =
+      "/**\n"
+      " * Double a number.\n"
+      " */\n"
+      "macro double! {\n"
+      "    ($x: expr) => {\n"
+      "        $x * 2;\n"
+      "    };\n"
+      "}\n"
+      "fn main(args: str[]) -> i32 {\n"
+      "    let value: i32 = double!(21);\n"
+      "    return value;\n"
+      "}\n";
+
+    // Hover on the macro invocation on line 7.
+    const auto invocation = source.find("double!", source.find("let value"));
+    ASSERT_NE(invocation, std::string::npos);
+    const auto pos = slang::lsp::offset_to_position(source, invocation);
+    const auto hover =
+      slang::lsp::find_hover_info("file:///test.sl", source, pos);
+
+    ASSERT_TRUE(hover.has_value());
+    EXPECT_EQ(hover->label, "double!");
+    EXPECT_EQ(hover->kind, "macro");
+    EXPECT_EQ(hover->doc, "\n\nDouble a number.\n");
+}
+
+TEST(hover, resolves_variable_type_after_macro_invocation)
+{
+    // A macro invocation must not abort the analysis: the variable
+    // declared with the macro's result still resolves its type.
+    const std::string source =
+      "macro twice! {\n"
+      "    ($x: expr) => {\n"
+      "        $x + $x;\n"
+      "    };\n"
+      "}\n"
+      "fn main(args: str[]) -> i32 {\n"
+      "    let cur_bytes: i32 = twice!(21);\n"
+      "    return cur_bytes;\n"
+      "}\n";
+
+    // Hover on the declaration (line 4).
+    const auto decl = source.find("cur_bytes");
+    ASSERT_NE(decl, std::string::npos);
+    const auto decl_hover = slang::lsp::find_hover_info(
+      "file:///test.sl",
+      source,
+      slang::lsp::offset_to_position(source, decl));
+    ASSERT_TRUE(decl_hover.has_value());
+    EXPECT_EQ(decl_hover->label, "cur_bytes");
+    EXPECT_EQ(decl_hover->detail, "i32");
+
+    // Hover on the usage (line 5).
+    const auto usage = source.find("cur_bytes", decl + 1);
+    ASSERT_NE(usage, std::string::npos);
+    const auto usage_hover = slang::lsp::find_hover_info(
+      "file:///test.sl",
+      source,
+      slang::lsp::offset_to_position(source, usage));
+    ASSERT_TRUE(usage_hover.has_value());
+    EXPECT_EQ(usage_hover->label, "cur_bytes");
+    EXPECT_EQ(usage_hover->detail, "i32");
+}
+
+TEST(hover, doc_comment_does_not_leak_across_declarations)
+{
+    // The doc comment of a preceding declaration must not be attributed
+    // to a later declaration without its own doc comment.
+    const std::string source =
+      "/** Documented macro. */\n"
+      "macro doc! {\n"
+      "    () => {\n"
+      "        0;\n"
+      "    };\n"
+      "}\n"
+      "fn main(args: str[]) -> i32 {\n"
+      "    let value: i32 = 1;\n"
+      "    return value;\n"
+      "}\n";
+
+    // Hover on 'value' in the declaration on line 6.
+    const auto name = source.find("value");
+    ASSERT_NE(name, std::string::npos);
+    const auto hover = slang::lsp::find_hover_info(
+      "file:///test.sl",
+      source,
+      slang::lsp::offset_to_position(source, name));
+
+    ASSERT_TRUE(hover.has_value());
+    EXPECT_EQ(hover->label, "value");
+    EXPECT_TRUE(hover->doc.empty());
+}
+
 }    // namespace
