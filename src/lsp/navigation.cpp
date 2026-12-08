@@ -400,7 +400,8 @@ std::optional<lsp_location> find_definition(
 
     const auto* tok = find_token_at(stream.data(), source, pos);
     if(!tok
-       || tok->type != slang::token_type::identifier)
+       || (tok->type != slang::token_type::identifier
+           && tok->type != slang::token_type::macro_name))
     {
         return std::nullopt;
     }
@@ -447,7 +448,8 @@ std::optional<lsp_location> find_definition(
 
                 for(const auto& module_token: module_stream.data())
                 {
-                    if(module_token.type == slang::token_type::identifier
+                    if((module_token.type == slang::token_type::identifier
+                        || module_token.type == slang::token_type::macro_name)
                        && module_token.s == qualified_target->second)
                     {
                         return lsp_location{
@@ -531,6 +533,15 @@ std::optional<lsp_location> find_definition(
             }
             else if(id == slang::ast::node_identifier::variable_declaration_expression
                     || id == slang::ast::node_identifier::constant_declaration_expression)
+            {
+                const auto* ne = expr->as_named_expression();
+                if(ne && ne->get_name() == target_name)
+                {
+                    found_range = range_of_token(ne->get_name_token(), source);
+                    return;
+                }
+            }
+            else if(id == slang::ast::node_identifier::macro_expression)
             {
                 const auto* ne = expr->as_named_expression();
                 if(ne && ne->get_name() == target_name)
@@ -704,6 +715,15 @@ std::optional<lsp_location> find_definition(
                             return;
                         }
                     }
+                    else if(id == ast::node_identifier::macro_expression)
+                    {
+                        const auto* ne = expr->as_named_expression();
+                        if(ne->get_name() == sym_name)
+                        {
+                            found = range_of_token(ne->get_name_token(), file_source);
+                            return;
+                        }
+                    }
                 }
                 else if(id == ast::node_identifier::struct_definition_expression)
                 {
@@ -828,6 +848,23 @@ std::optional<lsp_location> find_definition(
             {
                 const auto* call = static_cast<const ast::call_expression*>(target_expr);
                 const std::string qualified_name = call->get_qualified_callee_name();
+                const auto sep = qualified_name.rfind("::");
+
+                if(sep != std::string::npos)
+                {
+                    const std::string mod_name = qualified_name.substr(0, sep);
+                    const std::string sym_name = qualified_name.substr(sep + 2);
+                    if(auto loc = search_module_source(mod_name, sym_name, {}))
+                    {
+                        return loc;
+                    }
+                }
+            }
+
+            if(target_expr->is_macro_invocation())
+            {
+                const auto* macro_inv = target_expr->as_macro_invocation();
+                const std::string qualified_name = macro_inv->get_qualified_callee_name();
                 const auto sep = qualified_name.rfind("::");
 
                 if(sep != std::string::npos)
@@ -991,7 +1028,8 @@ std::vector<lsp_location> find_references(
 
     const auto* target_tok = find_token_at(stream.data(), source, pos);
     if(!target_tok
-       || target_tok->type != slang::token_type::identifier)
+       || (target_tok->type != slang::token_type::identifier
+           && target_tok->type != slang::token_type::macro_name))
     {
         return result;
     }
@@ -1002,7 +1040,8 @@ std::vector<lsp_location> find_references(
 
     for(const auto& tok: stream.data())
     {
-        if(tok.type == slang::token_type::identifier
+        if((tok.type == slang::token_type::identifier
+            || tok.type == slang::token_type::macro_name)
            && tok.s == target_name)
         {
             auto range = range_of_token(tok, source);
