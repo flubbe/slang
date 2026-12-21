@@ -32,7 +32,7 @@ namespace slang
 static const std::set<std::string> keywords = {
   "import", 
   "let", 
-  "i32", "f32", "str", 
+  "i8", "i16", "i32", "i64", "f32", "f64", "str", 
   "void", 
   "as", 
   "struct", "null",
@@ -47,23 +47,6 @@ static const std::set<std::string> keywords = {
 static bool is_keyword(const std::string& s)
 {
     return keywords.contains(s);
-}
-
-/**
- * Check whether a token cannot continue an expression. When such a token
- * follows a member access operator, the access is incomplete.
- *
- * @param tok The token to check.
- * @return Returns true if the token ends an expression.
- */
-static bool ends_expression(const token& tok)
-{
-    return tok.type == token_type::eof
-           || tok.s == ";"
-           || tok.s == "}"
-           || tok.s == ")"
-           || tok.s == ","
-           || tok.s == "]";
 }
 
 /**
@@ -207,13 +190,10 @@ std::unique_ptr<ast::expression> parser::parse_top_level_statement()
     {
         auto directive = get_directive();
 
-        // evaluate expression within the context of this directive.
-        push_directive(directive.first, directive.second);
         auto expr = std::make_unique<ast::directive_expression>(
           std::move(directive.first),
           std::move(directive.second),
           parse_top_level_statement());
-        pop_directive();
 
         return expr;
     }
@@ -311,10 +291,10 @@ std::unique_ptr<ast::import_statement> parser::parse_import()
         }
 
         throw syntax_error(
-          last_token,
+          *current_token,
           std::format(
             "Expected ';', got {}.",
-            last_token.describe()));
+            current_token->describe()));
     }
 
     return std::make_unique<ast::import_statement>(
@@ -475,8 +455,7 @@ std::unique_ptr<ast::variable_declaration_expression> parser::parse_variable()
     }
 
     get_next_token();
-    if(current_token->type != token_type::identifier
-       && current_token->s != "[")
+    if(current_token->type != token_type::identifier)
     {
         throw syntax_error(
           *current_token,
@@ -668,7 +647,21 @@ std::unique_ptr<ast::array_initializer_expression> parser::parse_array_initializ
     std::vector<std::unique_ptr<ast::expression>> exprs;
     while(true)
     {
+        // An empty initializer '[]' and a trailing comma '[1, 2, ]'
+        // are allowed.
+        if(current_token->s == "]")
+        {
+            get_next_token();    // skip ']'
+            break;
+        }
+
+        // Inside the array initializer, the "no struct initializer"
+        // restriction of a control-flow condition does not apply: the
+        // elements are delimited by brackets.
+        const bool saved_no_struct_initializer = no_struct_initializer;
+        no_struct_initializer = false;
         exprs.emplace_back(parse_expression());
+        no_struct_initializer = saved_no_struct_initializer;
 
         if(current_token->s == "]")
         {
@@ -755,8 +748,7 @@ std::unique_ptr<ast::struct_definition_expression> parser::parse_struct()
 
         get_next_token();    // skip ':'.
 
-        if(current_token->type != token_type::identifier
-           && current_token->s != "[")
+        if(current_token->type != token_type::identifier)
         {
             throw syntax_error(
               *current_token,
@@ -918,16 +910,22 @@ std::unique_ptr<ast::block> parser::parse_block(bool skip_closing_brace)
     std::vector<std::unique_ptr<ast::expression>> stmts;
     while(current_token->s != "}")
     {
+        if(current_token->type == token_type::eof)
+        {
+            throw syntax_error(
+              *current_token,
+              std::format(
+                "Expected '}}', got {}.",
+                current_token->describe()));
+        }
+
         std::unique_ptr<ast::expression> stmt;
 
         if(current_token->s == "#")
         {
             auto directive = get_directive();
 
-            // evaluate statement within the context of this directive.
-            push_directive(directive.first, directive.second);
             auto directive_stmt = parse_block_stmt();
-            pop_directive();
 
             if(directive_stmt)
             {
@@ -1099,7 +1097,6 @@ std::unique_ptr<ast::expression> parser::parse_primary()
 /** Binary operator precedences. */
 static const std::unordered_map<std::string, int> bin_op_precedence = {
   // clang-format off
-  {"::", 13},
   {".", 12},
   {"*", 11}, {"/", 11}, {"%", 11},
   {"+", 10}, {"-", 10},
@@ -1138,7 +1135,6 @@ int parser::get_token_precedence() const
 
 /** Binary operator associativities. */
 static const std::unordered_map<std::string, associativity> bin_op_associativity = {
-  {"::", associativity::left_to_right},
   {".", associativity::left_to_right},
   {"*", associativity::left_to_right},
   {"/", associativity::left_to_right},
@@ -1207,28 +1203,29 @@ std::unique_ptr<ast::expression> parser::parse_bin_op_rhs(
         token bin_op = *current_token;
         get_next_token();
 
-        bool is_assignment = assignment_operators.contains(bin_op.s);
-        bool is_access = (bin_op.s == ".");
-
-        if(is_access && completion.enabled
-           && current_token->type != token_type::identifier)
+        if(bin_op.s == ".")
         {
-            // Incomplete member access, e.g. `(expr).` at the completion
-            // cursor: synthesize the member without consuming the token.
-            token member;
-            member.s = std::string{incomplete_member_name};
-            member.type = token_type::identifier;
-            member.span = {completion.cursor, completion.cursor};
+            // Member access: the right-hand side is a chain of member
+            // identifiers, not a full expression. Route it through
+            // `parse_access_expression`, the same routine that parses
+            // `p.a`. Parsing the member as a full expression would
+            // misinterpret a following '{' as a struct initializer,
+            // e.g. in the condition of `if ((p)).a { ... }`, and would
+            // accept postfix operators on the member name.
+            lhs = parse_access_expression(std::move(lhs));
 
-            lhs = std::make_unique<ast::access_expression>(
-              std::move(lhs),
-              std::make_unique<ast::variable_reference_expression>(
-                std::move(member)));
+            if(current_token->s == "as")
+            {
+                lhs = parse_type_cast_expression(
+                  std::move(lhs));
+            }
 
             continue;
         }
 
-        std::unique_ptr<ast::expression> rhs = parse_unary(is_access);
+        bool is_assignment = assignment_operators.contains(bin_op.s);
+
+        std::unique_ptr<ast::expression> rhs = parse_unary();
 
         int next_prec = get_token_precedence();
         std::optional<associativity> assoc = get_token_associativity();
@@ -1240,7 +1237,7 @@ std::unique_ptr<ast::expression> parser::parse_bin_op_rhs(
             rhs = parse_bin_op_rhs(tok_prec, std::move(rhs));
         }
 
-        // special case for assignments and access expressions, since we treat them separately.
+        // special case for assignments, since we treat them separately.
         if(is_assignment)
         {
             lhs = std::make_unique<ast::assignment_expression>(
@@ -1248,18 +1245,6 @@ std::unique_ptr<ast::expression> parser::parse_bin_op_rhs(
               std::move(bin_op),
               std::move(lhs),
               std::move(rhs));
-        }
-        else if(is_access)
-        {
-            lhs = std::make_unique<ast::access_expression>(
-              std::move(lhs),
-              std::move(rhs));
-
-            if(current_token->s == "as")
-            {
-                lhs = parse_type_cast_expression(
-                  std::move(lhs));
-            }
         }
         else
         {
@@ -1273,10 +1258,14 @@ std::unique_ptr<ast::expression> parser::parse_bin_op_rhs(
 }
 
 // unary ::= primary
-//         | ('++' | '--' | '-' | '+' | '~' | '!') primary
+//         | ('++' | '--' | '-' | '+' | '~' | '!') unary
 //         | 'new' primary
 //         | 'null'
-std::unique_ptr<ast::expression> parser::parse_unary(bool ignore_type_cast)
+//
+// An `as` type cast binds looser than the unary operators: `-x as T`
+// parses as `(-x) as T` (as in Rust), not `-(x as T)`.
+std::unique_ptr<ast::expression> parser::parse_unary(
+  bool allow_type_cast)
 {
     std::unique_ptr<ast::expression> expr;
     auto span = current_token->span;
@@ -1305,40 +1294,27 @@ std::unique_ptr<ast::expression> parser::parse_unary(bool ignore_type_cast)
         {
             expr = parse_primary();
 
-            // parse subscripts / array access.
-            if(current_token->s == "[")
-            {
-                get_next_token();    // skip "["
-
-                auto subscript_expr = parse_expression();
-
-                if(current_token->s != "]")
-                {
-                    throw syntax_error(
-                      *current_token,
-                      std::format(
-                        "Expected ']', got {}.",
-                        current_token->describe()));
-                }
-                get_next_token();    // skip "]"
-
-                expr = std::make_unique<ast::array_subscript_expression>(
-                  span,
-                  std::move(expr),
-                  std::move(subscript_expr));
-            }
+            // Parse the postfix chain: member access and subscripts
+            // bind tighter than any binary operator (and, via the
+            // operand recursion below, tighter than the unary
+            // operators as well).
+            expr = parse_postfix_chain(span, std::move(expr));
         }
         else
         {
             get_next_token();
+            // The operand is parsed without a type cast: `-x as T` is
+            // `(-x) as T`, not `-(x as T)`.
             expr = std::make_unique<ast::unary_expression>(
               span,
               std::move(op),
-              parse_unary());
+              parse_unary(
+                /*allow_type_cast=*/false));
         }
     }
 
-    if(!ignore_type_cast && current_token->s == "as")
+    if(allow_type_cast
+       && current_token->s == "as")
     {
         expr = parse_type_cast_expression(
           std::move(expr));
@@ -1393,6 +1369,75 @@ std::unique_ptr<ast::expression> parser::parse_new()
       std::move(expr));
 }
 
+// Whether the current '{' definitely starts a struct initializer:
+// (cf. Rust's `is_likely_struct_lit`)
+// - '{' identifier ',' or '{' identifier ':' cannot start a block;
+// - a ',' at brace depth 0 before the matching '}' cannot appear in a
+//   block statement (slang has no comma expressions), so such braces
+//   must belong to a struct initializer (also covering anonymous
+//   initializers like '{' literal , ... '}').
+// Used for the diagnostic when a struct initializer appears where it
+// is disallowed (e.g. the top level of an `if`/`while` condition).
+// Braces ambiguous with a block are not detected — the '{' then
+// starts a block.
+bool parser::starts_struct_initializer() const
+{
+    if(!tokens.has_value())
+    {
+        return false;
+    }
+
+    const std::size_t n = tokens->size();
+    if(token_index >= n)
+    {
+        return false;
+    }
+
+    // The current token is the '{' (current_token is
+    // (*tokens)[token_index - 1]); look at the two tokens after it:
+    // '{' identifier ',' or '{' identifier ':' cannot start a block.
+    const std::size_t after_open = token_index;         // first token after '{'
+    const std::size_t after_ident = token_index + 1;    // token after that
+
+    if(after_ident < n
+       && (*tokens)[after_open].type == token_type::identifier
+       && ((*tokens)[after_ident].s == ","
+           || (*tokens)[after_ident].s == ":"))
+    {
+        return true;
+    }
+
+    // Scan for a ',' at brace depth 0 before the matching '}'. Blocks
+    // never contain depth-0 commas (no comma expressions), so this
+    // also detects anonymous initializers like '{' literal , ... '}'.
+    // A ':' is not checked here: blocks may contain variable
+    // declarations ('{' ... identifier ':' type ...), which would be
+    // false positives.
+    int depth{0};
+    for(std::size_t i = after_open; i < n; ++i)
+    {
+        const std::string& s = (*tokens)[i].s;
+        if(s == "{" || s == "(" || s == "[")
+        {
+            ++depth;
+        }
+        else if(s == "}" || s == ")" || s == "]")
+        {
+            if(depth == 0)
+            {
+                return false;    // matching '}' of the initializer
+            }
+            --depth;
+        }
+        else if(depth == 0 && s == ",")
+        {
+            return true;
+        }
+    }
+
+    return false;    // unterminated; don't guess
+}
+
 // identifierexpr ::= identifier
 //                  | identifier ('++' | '--')
 //                  | identifier '[' primary ']'
@@ -1404,6 +1449,18 @@ std::unique_ptr<ast::expression> parser::parse_new()
 //                  | identifier '{' (identifier ':' primary_expr)* '}'
 std::unique_ptr<ast::expression> parser::parse_identifier_expression()
 {
+    // Keywords are not expressions: `if return { }` is a syntax error,
+    // not a reference to an (unresolvable) variable named `return`.
+    if(current_token->type == token_type::identifier
+       && is_keyword(current_token->s))
+    {
+        throw syntax_error(
+          *current_token,
+          std::format(
+            "Unexpected keyword '{}'.",
+            current_token->s));
+    }
+
     token identifier = *current_token;
     get_next_token();    // skip identifier
 
@@ -1431,7 +1488,13 @@ std::unique_ptr<ast::expression> parser::parse_identifier_expression()
             while(true)
             {
                 const std::size_t argument_begin = token_index - 1;
+                // Inside the call, the "no struct initializer"
+                // restriction of a control-flow condition does not
+                // apply: the arguments are delimited by parentheses.
+                const bool saved_no_struct_initializer = no_struct_initializer;
+                no_struct_initializer = false;
                 args.emplace_back(parse_expression());
+                no_struct_initializer = saved_no_struct_initializer;
 
                 // The current token is the delimiter after the expression.
                 // It is not part of the captured argument, except when the
@@ -1456,8 +1519,20 @@ std::unique_ptr<ast::expression> parser::parse_identifier_expression()
                       "Expected ')' or ','.");
                 }
 
-                argument_separators.emplace_back(*current_token);
+                const token separator = *current_token;
                 get_next_token();
+
+                // A trailing comma before ')' is allowed (cf. Rust).
+                // It is not recorded as an argument separator so that
+                // the separator count keeps matching the argument
+                // count for macro token expansion.
+                if(current_token->s == ")")
+                {
+                    argument_closing_delimiter = *current_token;
+                    break;
+                }
+
+                argument_separators.emplace_back(std::move(separator));
             }
         }
         else
@@ -1520,7 +1595,7 @@ std::unique_ptr<ast::expression> parser::parse_identifier_expression()
             std::move(identifier)));
     }
 
-    if(current_token->s == "{")    // initializer list
+    if(current_token->s == "{" && !no_struct_initializer)    // initializer list
     {
         get_next_token();    // skip '{'
 
@@ -1569,9 +1644,16 @@ std::unique_ptr<ast::expression> parser::parse_identifier_expression()
                 {
                     throw syntax_error(
                       *current_token,
-                      "Expected '}}' or ','.");
+                      "Expected '}' or ','.");
                 }
                 get_next_token();
+
+                // A trailing comma before '}' is allowed
+                // (cf. Rust).
+                if(current_token->s == "}")
+                {
+                    break;
+                }
             }
         }
         get_next_token();    // skip "}"
@@ -1606,14 +1688,29 @@ std::unique_ptr<ast::expression> parser::parse_identifier_expression()
           std::move(initializers));
     }
 
+    if(no_struct_initializer
+       && current_token->s == "{"
+       && starts_struct_initializer())
+    {
+        // In control-flow conditions, struct initializers are
+        // disallowed at the top level of the condition (Rust
+        // RFC 92): the '{' starts the statement's block. If the
+        // braces cannot start a block, they must have been meant
+        // as a struct initializer.
+        throw syntax_error(
+          *current_token,
+          "Struct initializer not allowed here.")
+          .with_help("surround the initializer with parentheses");
+    }
+
     // variable reference
     return std::make_unique<ast::variable_reference_expression>(
       std::move(identifier));
 }
 
-// access_expression ::= identifier
-//                     | identifier '.' access_expression
-//                     | '(' identifier 'as' type_expr ')' '.' access_expression
+// Parses a chain of member accesses `lhs '.' identifier` on `lhs`. Used
+// for member access on an identifier expression (`p.a`) and for member
+// access on other left-hand sides, e.g. `(p).a`.
 //
 // In completion mode an incomplete access is allowed: `expr '.'` followed
 // by a non-identifier token parses to a member access whose right-hand
@@ -1668,7 +1765,61 @@ std::unique_ptr<ast::expression> parser::parse_access_expression(
     return lhs;
 }
 
-// literal_expression ::= int_literal | fp_literal | string_literal
+// postfix_chain ::= ('.' <identifier> | '[' expr ']')*
+//
+// Member access and subscripts bind tighter than any binary operator.
+// Applying the chain to every primary — not just identifiers — keeps
+// parenthesised primaries on par: `(p).a[0]` parses like `p.a[0]`, and
+// `!((q)).a` parses as `!(((q)).a)` — field access binds tighter than
+// the unary operators of `parse_unary`, as in Rust and C.
+std::unique_ptr<ast::expression> parser::parse_postfix_chain(
+  source_span span,
+  std::unique_ptr<ast::expression> expr)
+{
+    while(true)
+    {
+        if(current_token->s == ".")
+        {
+            get_next_token();    // skip "."
+            expr = parse_access_expression(std::move(expr));
+        }
+        else if(current_token->s == "[")
+        {
+            get_next_token();    // skip "["
+
+            // Inside the subscript, the "no struct initializer"
+            // restriction of a control-flow condition does not
+            // apply: the subscript is delimited by brackets.
+            const bool saved_no_struct_initializer = no_struct_initializer;
+            no_struct_initializer = false;
+            auto subscript_expr = parse_expression();
+            no_struct_initializer = saved_no_struct_initializer;
+
+            if(current_token->s != "]")
+            {
+                throw syntax_error(
+                  *current_token,
+                  std::format(
+                    "Expected ']', got {}.",
+                    current_token->describe()));
+            }
+            get_next_token();    // skip "]"
+
+            expr = std::make_unique<ast::array_subscript_expression>(
+              span,
+              std::move(expr),
+              std::move(subscript_expr));
+        }
+        else
+        {
+            break;
+        }
+    }
+
+    return expr;
+}
+
+// literal_expression ::= int_literal | fp_literal | string_literal
 std::unique_ptr<ast::literal_expression> parser::parse_literal_expression()
 {
     token tok = *current_token;
@@ -1691,7 +1842,15 @@ std::unique_ptr<ast::literal_expression> parser::parse_literal_expression()
 std::unique_ptr<ast::expression> parser::parse_paren_expression()
 {
     get_next_token();    // skip '('
+
+    // Inside parentheses the "no struct initializer" restriction of a
+    // control-flow condition does not apply: the balanced delimiters
+    // remove the ambiguity with a following block (cf. Rust, where
+    // `if (S { x: 1 }).f { }` is the suggested fix).
+    const bool saved_no_struct_initializer = no_struct_initializer;
+    no_struct_initializer = false;
     auto expr = parse_expression();
+    no_struct_initializer = saved_no_struct_initializer;
 
     if(current_token->s != ")")
     {
@@ -1731,20 +1890,19 @@ std::unique_ptr<ast::expression> parser::parse_type_cast_expression(
       parse_type());
 }
 
-// ifexpr ::= '(' expression ')' block 'else' (ifexpr | block)
+// ifexpr ::= expression block 'else' (ifexpr | block)
+//
+// The condition is an "expression except struct initializer" (following
+// Rust RFC 92): parentheses around it are optional, and a '{' directly
+// following the condition starts the statement's block.
 std::unique_ptr<ast::if_statement> parser::parse_if()
 {
     source_span loc = current_token->span;
     get_next_token();    // skip 'if'.
-    if(current_token->s != "(")
-    {
-        throw syntax_error(
-          *current_token,
-          std::format(
-            "Expected '(', got {}.",
-            current_token->describe()));
-    }
-    std::unique_ptr<ast::expression> condition = parse_expression();    // '(' expression ')'
+    const bool saved_no_struct_initializer = no_struct_initializer;
+    no_struct_initializer = true;
+    std::unique_ptr<ast::expression> condition = parse_expression();
+    no_struct_initializer = saved_no_struct_initializer;
     std::unique_ptr<ast::expression> if_block = parse_block();
     std::unique_ptr<ast::expression> else_block{nullptr};
 
@@ -1772,15 +1930,10 @@ std::unique_ptr<ast::expression> parser::parse_while()
 {
     source_span loc = current_token->span;
     get_next_token();    // skip 'while'.
-    if(current_token->s != "(")
-    {
-        throw syntax_error(
-          *current_token,
-          std::format(
-            "Expected '(', got {}.",
-            current_token->describe()));
-    }
-    std::unique_ptr<ast::expression> condition = parse_expression();    // '(' expression ')'
+    const bool saved_no_struct_initializer = no_struct_initializer;
+    no_struct_initializer = true;
+    std::unique_ptr<ast::expression> condition = parse_expression();
+    no_struct_initializer = saved_no_struct_initializer;
     std::unique_ptr<ast::expression> while_block = parse_block();
 
     return std::make_unique<ast::while_statement>(
@@ -2049,39 +2202,6 @@ std::unique_ptr<ast::macro_rule> parser::parse_macro_rule()
       std::move(body_closing_delimiter));
 }
 
-void parser::push_directive(
-  const token& name,
-  [[maybe_unused]] const std::vector<std::pair<token, token>>& args)
-{
-    if(name.s == "native")
-    {
-        directive_stack.emplace_back(
-          name,
-          [this, parsing_native = this->parsing_native]()
-          {
-              this->parsing_native = parsing_native;
-          });
-
-        parsing_native = true;
-    }
-    else
-    {
-        // push empty entry to stack.
-        directive_stack.emplace_back(name, []() {});
-    }
-}
-
-void parser::pop_directive()
-{
-    if(directive_stack.empty())
-    {
-        throw parser_error("Cannot pop directive: empty directive stack.");
-    }
-
-    directive_stack.back().second();
-    directive_stack.pop_back();
-}
-
 void parser::parse(
   token_stream tokens,
   const completion_hint& hint)
@@ -2089,7 +2209,6 @@ void parser::parse(
     this->tokens = std::move(tokens);
     completion = hint;
     token_index = 0;
-    directive_stack.clear();
 
     auto start_span = this->tokens->empty()
                         ? source_span{1, 1}

@@ -8,7 +8,10 @@
  * \license Distributed under the MIT software license (see accompanying LICENSE.txt).
  */
 
+#include <string>
+#include <utility>
 #include <variant>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -696,7 +699,7 @@ TEST(parser, if_statement)
           "\n"
           "fn main(args: str[]) -> i32\n"
           "{\n"
-          " if(1 == 2)\n"
+          " if 1 == 2\n"
           " {\n"
           "  std::print(\"Hello, World!\\n\");\n"
           " }\n"
@@ -712,7 +715,7 @@ TEST(parser, if_statement)
           "\n"
           "fn main(args: str[]) -> i32\n"
           "{\n"
-          " if(1 == 2)\n"
+          " if 1 == 2\n"
           " {\n"
           "  std::print(\"Hello, World!\\n\");\n"
           " }\n"
@@ -732,7 +735,7 @@ TEST(parser, if_else_statement)
       "\n"
       "fn main(args: str[]) -> i32\n"
       "{\n"
-      " if(1 == 2)\n"
+      " if 1 == 2\n"
       " {\n"
       "  std::print(\"Hello, World!\\n\");\n"
       " }\n"
@@ -754,11 +757,11 @@ TEST(parser, if_elseif_statement)
       "\n"
       "fn main(args: str[]) -> i32\n"
       "{\n"
-      " if(1 == 2 && 3 != 3)\n"
+      " if 1 == 2 && 3 != 3\n"
       " {\n"
       "  std::print(\"Hello, World!\\n\");\n"
       " }\n"
-      " else if(1 + 2 == 3)\n"
+      " else if 1 + 2 == 3\n"
       " {\n"
       "  std::print(\"!dlroW ,olleH\\n\");\n"
       " }\n"
@@ -776,7 +779,7 @@ TEST(parser, while_statement)
       "\n"
       "fn main(args: str[]) -> i32\n"
       "{\n"
-      " while(1 == 2 || 3)\n"
+      " while 1 == 2 || 3\n"
       " {\n"
       "  std::print(\"Hello, World!\\n\");\n"
       " }\n"
@@ -794,9 +797,9 @@ TEST(parser, while_if_break_statement)
       "\n"
       "fn main(args: str[]) -> i32\n"
       "{\n"
-      " while(1 == 2 || 3)\n"
+      " while 1 == 2 || 3\n"
       " {\n"
-      "  if(0)\n"
+      "  if 0\n"
       "  {\n"
       "   break;\n"
       "  }\n"
@@ -816,9 +819,9 @@ TEST(parser, while_if_continue_statement)
       "\n"
       "fn main(args: str[]) -> i32\n"
       "{\n"
-      " while(1 == 2 || 3)\n"
+      " while 1 == 2 || 3\n"
       " {\n"
-      "  if(1 - 1)\n"
+      "  if 1 - 1\n"
       "  {\n"
       "   continue;\n"
       "  }\n"
@@ -1213,6 +1216,668 @@ TEST(parser, struct_member_access)
         EXPECT_THROW(parser.parse(
                        slang::lexer::lex(test_input)),
                      slang::lexical_error);
+    }
+}
+
+TEST(parser, parenthesized_member_access)
+{
+    {
+        const std::string test_input =
+          "fn test() -> void {\n"
+          " let s1: i32 = (p).a;\n"
+          "}";
+
+        slang::parser parser;
+        ASSERT_NO_THROW(parser.parse(
+          slang::lexer::lex(test_input)));
+
+        // clang-format off
+        const std::string expected =
+          "TranslationUnit("
+            "decls=("
+              "Function("
+                "prototype=Prototype("
+                  "name=test, "
+                  "return_type=TypeExpression("
+                    "name=void, "
+                    "namespaces=(), "
+                    "array=false"
+                  "), "
+                  "args=()"
+                "), "
+                "body=Block("
+                  "exprs=("
+                    "VariableDeclaration("
+                      "name=s1, "
+                      "type=TypeExpression("
+                        "name=i32, "
+                        "namespaces=(), "
+                        "array=false"
+                      "), "
+                      "expr=Access("
+                        "lhs=VariableReference("
+                          "name=p"
+                        "), "
+                        "rhs=VariableReference("
+                          "name=a"
+                        ")"
+                      ")"
+                    ")"
+                  ")"
+                ")"
+              ")"
+            ")"
+          ")";
+        // clang-format on
+
+        EXPECT_EQ(parser.get_ast()->to_string(), expected);
+    }
+    {
+        const std::string test_input =
+          "fn test() -> void {\n"
+          " let s1: i32 = ((p)).a;\n"
+          "}";
+
+        slang::parser parser;
+        ASSERT_NO_THROW(parser.parse(
+          slang::lexer::lex(test_input)));
+
+        // clang-format off
+        const std::string expected =
+          "TranslationUnit("
+            "decls=("
+              "Function("
+                "prototype=Prototype("
+                  "name=test, "
+                  "return_type=TypeExpression("
+                    "name=void, "
+                    "namespaces=(), "
+                    "array=false"
+                  "), "
+                  "args=()"
+                "), "
+                "body=Block("
+                  "exprs=("
+                    "VariableDeclaration("
+                      "name=s1, "
+                      "type=TypeExpression("
+                        "name=i32, "
+                        "namespaces=(), "
+                        "array=false"
+                      "), "
+                      "expr=Access("
+                        "lhs=VariableReference("
+                          "name=p"
+                        "), "
+                        "rhs=VariableReference("
+                          "name=a"
+                        ")"
+                      ")"
+                    ")"
+                  ")"
+                ")"
+              ")"
+            ")"
+          ")";
+        // clang-format on
+
+        EXPECT_EQ(parser.get_ast()->to_string(), expected);
+    }
+    {
+        const std::string test_input =
+          "fn test() -> void {\n"
+          " (p).b = 13;\n"
+          "}";
+
+        slang::parser parser;
+        ASSERT_NO_THROW(parser.parse(
+          slang::lexer::lex(test_input)));
+
+        // clang-format off
+        const std::string expected =
+          "TranslationUnit("
+            "decls=("
+              "Function("
+                "prototype=Prototype("
+                  "name=test, "
+                  "return_type=TypeExpression("
+                    "name=void, "
+                    "namespaces=(), "
+                    "array=false"
+                  "), "
+                  "args=()"
+                "), "
+                "body=Block("
+                  "exprs=("
+                    "ExpressionStatement("
+                      "expr=Assign("
+                        "op=\"=\", "
+                        "lhs=Access("
+                          "lhs=VariableReference("
+                            "name=p"
+                          "), "
+                          "rhs=VariableReference("
+                            "name=b"
+                          ")"
+                        "), "
+                        "rhs=IntLiteral("
+                          "value=13"
+                        ")"
+                      ")"
+                    ")"
+                  ")"
+                ")"
+              ")"
+            ")"
+          ")";
+        // clang-format on
+
+        EXPECT_EQ(parser.get_ast()->to_string(), expected);
+    }
+    {
+        const std::string test_input =
+          "fn test() -> void {\n"
+          " ((p)).b = 13;\n"
+          "}";
+
+        slang::parser parser;
+        ASSERT_NO_THROW(parser.parse(
+          slang::lexer::lex(test_input)));
+
+        // clang-format off
+        const std::string expected =
+          "TranslationUnit("
+            "decls=("
+              "Function("
+                "prototype=Prototype("
+                  "name=test, "
+                  "return_type=TypeExpression("
+                    "name=void, "
+                    "namespaces=(), "
+                    "array=false"
+                  "), "
+                  "args=()"
+                "), "
+                "body=Block("
+                  "exprs=("
+                    "ExpressionStatement("
+                      "expr=Assign("
+                        "op=\"=\", "
+                        "lhs=Access("
+                          "lhs=VariableReference("
+                            "name=p"
+                          "), "
+                          "rhs=VariableReference("
+                            "name=b"
+                          ")"
+                        "), "
+                        "rhs=IntLiteral("
+                          "value=13"
+                        ")"
+                      ")"
+                    ")"
+                  ")"
+                ")"
+              ")"
+            ")"
+          ")";
+        // clang-format on
+
+        EXPECT_EQ(parser.get_ast()->to_string(), expected);
+    }
+    {
+        // The '{' of the block must not be misinterpreted as a struct
+        // initializer for the member name.
+        const std::string test_input =
+          "fn test() -> void {\n"
+          " if ((p)).a\n"
+          " {\n"
+          "  let x: i32 = 1;\n"
+          " }\n"
+          "}";
+
+        slang::parser parser;
+        EXPECT_NO_THROW(parser.parse(
+          slang::lexer::lex(test_input)));
+    }
+    {
+        const std::string test_input =
+          "fn test() -> void {\n"
+          " while ((p)).a\n"
+          " {\n"
+          "  break;\n"
+          " }\n"
+          "}";
+
+        slang::parser parser;
+        EXPECT_NO_THROW(parser.parse(
+          slang::lexer::lex(test_input)));
+    }
+    {
+        // The member of a parenthesized access must be an identifier.
+        const std::string test_input =
+          "fn test() -> void {\n"
+          " (p).;\n"
+          "}";
+
+        slang::parser parser;
+        EXPECT_THROW(parser.parse(
+                       slang::lexer::lex(test_input)),
+                     slang::syntax_error);
+    }
+    {
+        // Subscripts chain onto parenthesized accesses, also inside
+        // control-flow conditions.
+        const std::string test_input =
+          "fn test() -> void {\n"
+          " if (p).a[0] > 0\n"
+          " {\n"
+          "  let x: i32 = 1;\n"
+          " }\n"
+          "}";
+
+        slang::parser parser;
+        EXPECT_NO_THROW(parser.parse(
+          slang::lexer::lex(test_input)));
+    }
+}
+
+TEST(parser, optional_condition_parentheses)
+{
+    {
+        // A bare identifier condition: the '{' starts the block.
+        const std::string test_input =
+          "fn test() -> void {\n"
+          " if x\n"
+          " {\n"
+          "  let y: i32 = 1;\n"
+          " }\n"
+          "}";
+
+        slang::parser parser;
+        ASSERT_NO_THROW(parser.parse(
+          slang::lexer::lex(test_input)));
+
+        // clang-format off
+        const std::string expected =
+          "TranslationUnit("
+            "decls=("
+              "Function("
+                "prototype=Prototype("
+                  "name=test, "
+                  "return_type=TypeExpression("
+                    "name=void, "
+                    "namespaces=(), "
+                    "array=false"
+                  "), "
+                  "args=()"
+                "), "
+                "body=Block("
+                  "exprs=("
+                    "If("
+                      "condition=VariableReference("
+                        "name=x"
+                      "), "
+                      "if_block=Block("
+                        "exprs=("
+                          "VariableDeclaration("
+                            "name=y, "
+                            "type=TypeExpression("
+                              "name=i32, "
+                              "namespaces=(), "
+                              "array=false"
+                            "), "
+                            "expr=IntLiteral("
+                              "value=1"
+                            ")"
+                          ")"
+                        ")"
+                      "), "
+                      "else_block=<none>"
+                    ")"
+                  ")"
+                ")"
+              ")"
+            ")"
+          ")";
+        // clang-format on
+
+        EXPECT_EQ(parser.get_ast()->to_string(), expected);
+    }
+    {
+        // Parentheses remain valid. They are transparent in the AST, so
+        // `if (x)` must parse to the same AST as bare `if x`.
+        const std::string test_input =
+          "fn test() -> void {\n"
+          " if (x)\n"
+          " {\n"
+          "  let y: i32 = 1;\n"
+          " }\n"
+          "}";
+
+        slang::parser parser;
+        ASSERT_NO_THROW(parser.parse(
+          slang::lexer::lex(test_input)));
+
+        // clang-format off
+        const std::string expected =
+          "TranslationUnit("
+            "decls=("
+              "Function("
+                "prototype=Prototype("
+                  "name=test, "
+                  "return_type=TypeExpression("
+                    "name=void, "
+                    "namespaces=(), "
+                    "array=false"
+                  "), "
+                  "args=()"
+                "), "
+                "body=Block("
+                  "exprs=("
+                    "If("
+                      "condition=VariableReference("
+                        "name=x"
+                      "), "
+                      "if_block=Block("
+                        "exprs=("
+                          "VariableDeclaration("
+                            "name=y, "
+                            "type=TypeExpression("
+                              "name=i32, "
+                              "namespaces=(), "
+                              "array=false"
+                            "), "
+                            "expr=IntLiteral("
+                              "value=1"
+                            ")"
+                          ")"
+                        ")"
+                      "), "
+                      "else_block=<none>"
+                    ")"
+                  ")"
+                ")"
+              ")"
+            ")"
+          ")";
+        // clang-format on
+
+        EXPECT_EQ(parser.get_ast()->to_string(), expected);
+    }
+    {
+        // A comparison condition without parentheses.
+        const std::string test_input =
+          "fn test() -> void {\n"
+          " while x < n\n"
+          " {\n"
+          "  break;\n"
+          " }\n"
+          "}";
+
+        slang::parser parser;
+        EXPECT_NO_THROW(parser.parse(
+          slang::lexer::lex(test_input)));
+    }
+    {
+        // An else-if chain without parentheses.
+        const std::string test_input =
+          "fn test() -> void {\n"
+          " if x\n"
+          " {\n"
+          "  let y: i32 = 1;\n"
+          " }\n"
+          " else if y\n"
+          " {\n"
+          "  let z: i32 = 2;\n"
+          " }\n"
+          " else\n"
+          " {\n"
+          "  let w: i32 = 3;\n"
+          " }\n"
+          "}";
+
+        slang::parser parser;
+        EXPECT_NO_THROW(parser.parse(
+          slang::lexer::lex(test_input)));
+    }
+    {
+        // A struct initializer at the top level of the condition is
+        // rejected (it must be surrounded by parentheses).
+        const std::string test_input =
+          "fn test() -> void {\n"
+          " if S { a: 1 }\n"
+          " {\n"
+          "  let y: i32 = 1;\n"
+          " }\n"
+          "}";
+
+        slang::parser parser;
+        EXPECT_THROW(parser.parse(
+                       slang::lexer::lex(test_input)),
+                     slang::syntax_error);
+    }
+    {
+        // A struct initializer surrounded by parentheses is allowed.
+        const std::string test_input =
+          "fn test() -> void {\n"
+          " if (S { a: 1 }).a > 0\n"
+          " {\n"
+          "  let y: i32 = 1;\n"
+          " }\n"
+          "}";
+
+        slang::parser parser;
+        EXPECT_NO_THROW(parser.parse(
+          slang::lexer::lex(test_input)));
+    }
+}
+
+// Postfix chains (member access, subscripts, postfix operators) on
+// parenthesised primaries associate like those on identifier primaries.
+TEST(parser, postfix_chain_association)
+{
+    // Each pair of inputs must produce the same AST.
+    const std::vector<std::pair<std::string, std::string>> cases =
+      {
+        // Subscript on a parenthesised access chain.
+        {"fn test() -> void {\n p.a[0] = 1;\n}",
+         "fn test() -> void {\n (p).a[0] = 1;\n}"},
+        // Field access binds tighter than unary `!`.
+        {"fn test() -> void {\n let x: i32 = !q.a;\n}",
+         "fn test() -> void {\n let x: i32 = !((q)).a;\n}"},
+        // Postfix increment.
+        {"fn test() -> void {\n p.a++;\n}",
+         "fn test() -> void {\n (p).a++;\n}"},
+        // Chain continues after a subscript.
+        {"fn test() -> void {\n let x: i32 = x[0].a;\n}",
+         "fn test() -> void {\n let x: i32 = (x)[0].a;\n}"},
+    };
+
+    for(const auto& [lhs, rhs]: cases)
+    {
+        slang::parser lhs_parser;
+        ASSERT_NO_THROW(lhs_parser.parse(
+          slang::lexer::lex(lhs)));
+        slang::parser rhs_parser;
+        ASSERT_NO_THROW(rhs_parser.parse(
+          slang::lexer::lex(rhs)));
+
+        EXPECT_EQ(lhs_parser.get_ast()->to_string(),
+                  rhs_parser.get_ast()->to_string());
+    }
+}
+
+// Keywords are rejected in expression position instead of becoming
+// references to unresolvable variables.
+TEST(parser, keyword_rejection)
+{
+    {
+        // Keywords cannot start an expression.
+        const std::vector<std::string> inputs =
+          {
+            "fn test() -> void {\n if return { }\n}",
+            "fn test() -> void {\n let x: i32 = 1 + let;\n}",
+            "fn test() -> void {\n let x: i32 = std::if;\n}",
+        };
+
+        for(const auto& input: inputs)
+        {
+            slang::parser parser;
+            EXPECT_THROW(parser.parse(
+                           slang::lexer::lex(input)),
+                         slang::syntax_error);
+        }
+    }
+    {
+        // All builtin type names are keywords: they cannot be used as
+        // identifiers.
+        const std::vector<std::string> inputs =
+          {
+            "fn test() -> void {\n let i32: i32 = 1;\n}",
+            "fn test() -> void {\n let i64: i64 = 1i64;\n}",
+            "fn test() -> void {\n let f64: f64 = 1.0;\n}",
+        };
+
+        for(const auto& input: inputs)
+        {
+            slang::parser parser;
+            EXPECT_THROW(parser.parse(
+                           slang::lexer::lex(input)),
+                         slang::syntax_error);
+        }
+    }
+    {
+        // ... but remain usable as types.
+        const std::string test_input =
+          "fn test() -> void {\n"
+          " let x: i8 = 1i8;\n"
+          " let y: i16 = 1i16;\n"
+          " let z: f64 = 1.0;\n"
+          "}";
+
+        slang::parser parser;
+        EXPECT_NO_THROW(parser.parse(
+          slang::lexer::lex(test_input)));
+    }
+}
+
+// `::` is namespace access, not a binary operator: `(expr)::name` is a
+// syntax error.
+TEST(parser, qualified_access_not_binop)
+{
+    const std::string test_input =
+      "struct a {\n"
+      " b: i32\n"
+      "};\n"
+      "fn test() -> void {\n"
+      " let p: a = a { b: 1 };\n"
+      " let x: i32 = (p.b)::c;\n"
+      "}";
+
+    slang::parser parser;
+    EXPECT_THROW(parser.parse(
+                   slang::lexer::lex(test_input)),
+                 slang::syntax_error);
+}
+
+// An unterminated block reports the missing '}'.
+TEST(parser, unterminated_block)
+{
+    const std::string test_input =
+      "fn test() -> i32 {\n"
+      " let x: i32 = 1;\n"
+      " return x;\n";
+
+    slang::parser parser;
+    EXPECT_THROW(parser.parse(
+                   slang::lexer::lex(test_input)),
+                 slang::syntax_error);
+}
+
+// Empty array initializers '[]' and trailing commas parse.
+TEST(parser, empty_array_initializer)
+{
+    {
+        const std::string test_input =
+          "fn test() -> void {\n"
+          " let x: i32[] = [];\n"
+          "}";
+
+        slang::parser parser;
+        EXPECT_NO_THROW(parser.parse(
+          slang::lexer::lex(test_input)));
+    }
+    {
+        const std::string test_input =
+          "fn test() -> void {\n"
+          " let x: i32[] = [1, 2, 3,];\n"
+          "}";
+
+        slang::parser parser;
+        EXPECT_NO_THROW(parser.parse(
+          slang::lexer::lex(test_input)));
+    }
+}
+
+TEST(parser, trailing_commas)
+{
+    // Trailing commas are allowed in delimited lists (cf. Rust):
+    // array literals, struct initializers, call arguments, function
+    // parameter lists and struct definitions.
+    const std::string test_input =
+      "struct S {\n"
+      " a: i32\n"
+      "};\n"
+      "fn test(a: i32, b: i32,) -> i32\n"
+      "{\n"
+      " let arr: i32[] = [1, 2, 3,];\n"
+      " let s: S = S {\n"
+      "  a: 1,\n"
+      " };\n"
+      " return test(1, 2,);\n"
+      "}";
+
+    slang::parser parser;
+    EXPECT_NO_THROW(parser.parse(
+      slang::lexer::lex(test_input)));
+}
+
+TEST(parser, struct_initializer_diagnostic_in_condition)
+{
+    {
+        // A struct initializer at the top level of a condition gets
+        // the dedicated diagnostic, also for anonymous initializers.
+        const std::string test_input =
+          "struct S {\n"
+          " a: i32\n"
+          "};\n"
+          "fn test() -> void {\n"
+          " if S { 1, 2 }.a > 0\n"
+          " {\n"
+          "  let x: i32 = 1;\n"
+          " }\n"
+          "}";
+
+        slang::parser parser;
+        EXPECT_THROW(
+          parser.parse(slang::lexer::lex(test_input)),
+          slang::syntax_error);
+    }
+    {
+        // A block containing variable declarations must not be
+        // mistaken for a struct initializer.
+        const std::string test_input =
+          "fn test() -> void {\n"
+          " if true\n"
+          " {\n"
+          "  let x: i32 = 1;\n"
+          " }\n"
+          "}";
+
+        slang::parser parser;
+        EXPECT_NO_THROW(parser.parse(
+          slang::lexer::lex(test_input)));
     }
 }
 

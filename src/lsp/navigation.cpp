@@ -408,18 +408,81 @@ std::optional<lsp_location> find_definition(
 
     const std::string& target_name = tok->s;
     std::optional<std::pair<std::string, std::string>> qualified_target;
+    std::optional<std::string> import_module_name;
     const auto& tokens = stream.data();
     for(std::size_t i = 0; i < tokens.size(); ++i)
     {
         if(&tokens[i] == tok)
         {
-            if(i >= 2
-               && tokens[i - 1].s == "::"
-               && tokens[i - 2].type == slang::token_type::identifier)
+            // Walk back to the start of the dotted path (separated by
+            // '::' identifiers) that contains the cursor: the cursor may
+            // be on any segment of 'import a::b::c;'.
+            std::size_t path_start = i;
+            while(path_start >= 2
+                  && tokens[path_start - 1].s == "::"
+                  && tokens[path_start - 2].type == slang::token_type::identifier)
+            {
+                path_start -= 2;
+            }
+
+            if(path_start >= 1
+               && tokens[path_start - 1].s == "import")
+            {
+                // Collect the full module name from all path segments.
+                std::string module_name;
+                for(std::size_t j = path_start; j < tokens.size();)
+                {
+                    if(tokens[j].type != slang::token_type::identifier)
+                    {
+                        break;
+                    }
+                    if(!module_name.empty())
+                    {
+                        module_name += "::";
+                    }
+                    module_name += tokens[j].s;
+
+                    if(j + 2 < tokens.size()
+                       && tokens[j + 1].s == "::"
+                       && tokens[j + 2].type == slang::token_type::identifier)
+                    {
+                        j += 2;
+                    }
+                    else
+                    {
+                        break;
+                    }
+                }
+                import_module_name = std::move(module_name);
+            }
+            else if(i >= 2
+                    && tokens[i - 1].s == "::"
+                    && tokens[i - 2].type == slang::token_type::identifier)
             {
                 qualified_target = {tokens[i - 2].s, target_name};
             }
             break;
+        }
+    }
+
+    // 'import <module_path>;': go to the module's source file. The module
+    // itself has no declaration to point at, so open it at the top
+    // (the file's first line).
+    if(import_module_name.has_value())
+    {
+        slang::file_manager file_manager;
+        configure_search_paths(
+          file_manager,
+          uri,
+          searchPaths);
+        if(const auto loc =
+             resolve_module_source_path(file_manager, *import_module_name))
+        {
+            return lsp_location{
+              .uri = file_uri_from_path(*loc),
+              .range = lsp_range{
+                .start = lsp_position{},
+                .end = lsp_position{}}};
         }
     }
 

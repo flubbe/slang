@@ -3376,8 +3376,8 @@ TEST(compile_ir, function_calls)
                   "define f32 @h() {\n"
                   "entry:\n"
                   " const f64 1\n"
+                  " neg f64\n"
                   " cast f64_to_f32\n"
-                  " neg f32\n"
                   " ret f32\n"
                   "}");
     }
@@ -3446,7 +3446,7 @@ TEST(compile_ir, if_statement)
         const std::string test_input =
           "fn test_if_else(a: i32) -> i32\n"
           "{\n"
-          " if(a > 0)\n"
+          " if a > 0\n"
           " {\n"
           "  return 1;\n"
           " }\n"
@@ -3502,9 +3502,9 @@ TEST(compile_ir, control_flow)
         const std::string test_input =
           "fn f(x: i32, y: i32) -> i32\n"
           "{\n"
-          " if(x)\n"
+          " if x\n"
           " {\n"
-          "  if(y)\n"
+          "  if y\n"
           "  {\n"
           "   return 1;\n"
           "  }\n"
@@ -3565,9 +3565,9 @@ TEST(compile_ir, control_flow)
         const std::string test_input =
           "fn f(x: i32, y: i32) -> i32\n"
           "{\n"
-          " if(x)\n"
+          " if x\n"
           " {\n"
-          "  while(y)\n"
+          "  while y\n"
           "  {\n"
           "   return 1;\n"
           "  }\n"
@@ -3627,9 +3627,9 @@ TEST(compile_ir, control_flow)
         const std::string test_input =
           "fn f(x: i32, y: i32) -> i32\n"
           "{\n"
-          "if(x)\n"
+          "if x\n"
           "{\n"
-          " if(y)\n"
+          " if y\n"
           "  {\n"
           "   return 1;\n"
           "  }\n"
@@ -4052,6 +4052,69 @@ TEST(compile_ir, structs)
                   " load ref %4\n"                     // [1, addr]
                   " get_field <type#9>.<field#1>\n"    // [1, 1]
                   " add i32\n"                         // [2]
+                  " ret i32\n"
+                  "}");
+    }
+    {
+        // A struct literal used directly as the operand of a member access,
+        // inside a parenthesised `if` condition (no-parentheses syntax fix).
+        const std::string test_input =
+          "struct S {\n"
+          " a: i32\n"
+          "};\n"
+          "fn test() -> i32\n"
+          "{\n"
+          " if (S { a: 1 }).a > 0\n"
+          " {\n"
+          "  return 1;\n"
+          " }\n"
+          " return 0;\n"
+          "}\n";
+
+        slang::parser parser;
+        parser.parse(slang::lexer::lex(test_input));
+
+        std::shared_ptr<ast::expression> ast = parser.get_ast();
+        sema::env sema_env;
+        const_::env const_env;
+        macro::env macro_env;
+        ty::context type_ctx;
+        tl::context lowering_ctx{type_ctx};
+        co::context co_ctx{sema_env};
+        rs::context resolver_ctx{sema_env, const_env, macro_env, type_ctx};
+        cg::context ctx = get_context(sema_env, const_env, lowering_ctx);
+
+        ASSERT_NO_THROW(ast->collect_names(co_ctx));
+        ASSERT_NO_THROW(ast->resolve_names(resolver_ctx));
+        ASSERT_NO_THROW(ast->collect_attributes(sema_env));
+        ASSERT_NO_THROW(ast->declare_types(type_ctx, sema_env));
+        ASSERT_NO_THROW(ast->define_types(type_ctx));
+        ASSERT_NO_THROW(ast->declare_functions(type_ctx, sema_env));
+        ASSERT_NO_THROW(ast->type_check(type_ctx, sema_env));
+        ASSERT_NO_THROW(ast->generate_code(ctx));
+        ASSERT_NO_THROW(cfg::verify(ctx.get_functions()));
+
+        test_name_resolver resolver{sema_env, const_env, type_ctx};
+
+        EXPECT_EQ(ctx.to_string(&resolver),
+                  "%S = type {\n"
+                  " i32 %a,\n"
+                  "}\n"
+                  "define i32 @test() {\n"
+                  "entry:\n"
+                  " new S\n"
+                  " dup ref\n"
+                  " const i32 1\n"
+                  " set_field %S.a\n"
+                  " get_field %S.a\n"
+                  " const i32 0\n"
+                  " cmpg i32\n"
+                  " jnz %0, %1\n"
+                  "0:\n"
+                  " const i32 1\n"
+                  " ret i32\n"
+                  "1:\n"
+                  " const i32 0\n"
                   " ret i32\n"
                   "}");
     }

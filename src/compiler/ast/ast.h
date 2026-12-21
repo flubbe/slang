@@ -199,6 +199,13 @@ public:
         return false;
     }
 
+    /** Whether this is an empty array initializer ('[]'). */
+    [[nodiscard]]
+    virtual bool is_empty_array_initializer() const
+    {
+        return false;
+    }
+
     /**
      * Get the expression as a call expression.
      *
@@ -1902,6 +1909,12 @@ public:
     node_identifier get_id() const override
     {
         return node_identifier::array_initializer_expression;
+    }
+
+    [[nodiscard]]
+    bool is_empty_array_initializer() const override
+    {
+        return exprs.empty();
     }
 
     [[nodiscard]] std::unique_ptr<expression> clone() const override;

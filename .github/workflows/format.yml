@@ -17,9 +17,9 @@ jobs:
         run: |
           wget https://apt.llvm.org/llvm.sh
           chmod +x llvm.sh
-          sudo ./llvm.sh 22
-          sudo apt-get install -y clang-format-22
+          sudo ./llvm.sh 23
+          sudo apt-get install -y clang-format-23
 
       - name: Check formatting
         run: |
-          CLANG_FORMAT=clang-format-22 bash ./scripts/check-format.sh
+          CLANG_FORMAT=clang-format-23 bash ./scripts/check-format.sh

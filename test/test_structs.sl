@@ -32,7 +32,7 @@ fn test_struct() -> void {
 
 fn object_access(obj: S[]) -> void {
     let i: i32 = 0;
-    while(i < obj.length) {
+    while i < obj.length {
         let elem: S = obj[i];
         elem.i += elem.j as i32;
         ++i;
@@ -42,7 +42,7 @@ fn object_access(obj: S[]) -> void {
 fn test_array_object_access() -> void {
     let arr: S[] = new S[2];
     let i: i32 = 0;
-    while(i < arr.length) {
+    while i < arr.length {
         arr[i] = S {
             c: 0i8,
             d: 1i8,
@@ -85,7 +85,7 @@ fn create_node(data: str) -> L {
 }
 
 fn append(node: L, data: str) -> L {
-    while(node.next != null) {
+    while node.next != null {
         node = node.next;
     }
 

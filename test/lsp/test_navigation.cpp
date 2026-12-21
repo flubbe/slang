@@ -361,4 +361,77 @@ TEST(navigation, find_definition_imported_macro)
     std::filesystem::remove_all(temp_dir);
 }
 
+TEST(navigation, find_definition_import_statement)
+{
+    const auto temp_dir =
+      std::filesystem::temp_directory_path() / "slang_nav_import_stmt_test";
+    std::filesystem::create_directories(temp_dir / "math");
+    {
+        std::ofstream out(temp_dir / "std.sl", std::ios::binary);
+        out << "fn println(v: i32) -> void\n"
+            << "{\n"
+            << "    return;\n"
+            << "}\n";
+    }
+    {
+        std::ofstream out(temp_dir / "math" / "geom.sl", std::ios::binary);
+        out << "struct Point { x: i32 }\n";
+    }
+
+    // Single-segment module: clicking the module name in 'import std;'
+    // goes to the module's source file.
+    {
+        const std::string source =
+          "import std;\n"
+          "fn main() -> void {\n"
+          "    std::println(1);\n"
+          "}\n";
+
+        const auto module_word = source.find("std;");
+        ASSERT_NE(module_word, std::string::npos);
+        const auto pos =
+          slang::lsp::offset_to_position(source, module_word);
+
+        const auto def = slang::lsp::find_definition(
+          "file:///workspace/test.sl", source, pos, {temp_dir.string()});
+
+        ASSERT_TRUE(def.has_value());
+        EXPECT_EQ(
+          def->uri,
+          slang::lsp::file_uri_from_path(temp_dir / "std.sl"));
+        EXPECT_EQ(def->range.start.line, 0U);
+        EXPECT_EQ(def->range.start.character, 0U);
+    }
+
+    // Multi-segment module: any segment of the import path resolves to the
+    // imported module's source file.
+    {
+        const std::string source =
+          "import math::geom;\n"
+          "fn main() -> void\n"
+          "{\n"
+          "    return;\n"
+          "}\n";
+
+        for(const std::size_t segment:
+            {source.find("math"), source.find("geom")})
+        {
+            ASSERT_NE(segment, std::string::npos);
+            const auto pos =
+              slang::lsp::offset_to_position(source, segment);
+
+            const auto def = slang::lsp::find_definition(
+              "file:///workspace/test.sl", source, pos, {temp_dir.string()});
+
+            ASSERT_TRUE(def.has_value());
+            EXPECT_EQ(
+              def->uri,
+              slang::lsp::file_uri_from_path(
+                temp_dir / "math" / "geom.sl"));
+        }
+    }
+
+    std::filesystem::remove_all(temp_dir);
+}
+
 }    // namespace

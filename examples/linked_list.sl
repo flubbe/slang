@@ -9,7 +9,7 @@ fn append(node: L, data: str) -> L {
     std::print("Appending node with data: ");
     std::println(data);
 
-    while(node.next != null) {
+    while node.next != null {
         node = node.next;
     }
 
@@ -22,7 +22,7 @@ fn append(node: L, data: str) -> L {
 }
 
 fn print(node: L) -> void {
-    while(node != null) {
+    while node != null {
         std::println(node.data);
         node = node.next;
     }

@@ -19,7 +19,7 @@ fn main(args: str[]) -> i32 {
     // NOTE This loop intentionally makes no function calls, so that the
     //      garbage collector can only run at branch safepoints. Without
     //      branch safepoints, an allocation-heavy loop would never collect.
-    while(i < 200000) {
+    while i < 200000 {
         t = T {
             s: S {
                 "Test"

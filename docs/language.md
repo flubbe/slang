@@ -94,15 +94,20 @@ Ignoring comments, a program consists of:
 
       3. `if` statements:
          ```
-         if(<condition>)
+         if <condition>
          <if-block>
          [else <else-block>]
          ```
+         Parentheses around `<condition>` are optional. `<condition>` is
+         an expression, except that a struct initializer may not appear
+         at its top level; surround such an initializer with parentheses,
+         e.g. `if (S { x: 1 }).x > 0 { ... }`.
       4. `while` statement:
          ```
-         while(<condition>)
+         while <condition>
          <while-block>
          ```
+         Parentheses around `<condition>` are optional (as for `if`).
       5. `break` and `continue` statements:
          Break or continue a `while` loop.
       6. `return [<expression>]`: Return from a function.
@@ -253,6 +258,12 @@ Built-in types are
   let <name>: <type>[] = new <type>[<size>];
   ```
   **Note:** Arrays are one-dimensional.
+
+**Note:** A trailing comma is allowed in delimited lists: struct initializer
+lists, function parameter lists, struct member lists, call argument lists,
+and array literals (cf. Rust). For example, `S { x: 1, }`,
+`fn f(a: i32,) -> i32 { ... }` and `f(1, 2,)` are equivalent to their
+counterparts without the trailing comma.
 
 **Note:** The internal formats of numbers are not fixed right now. The implementation
 uses whatever the underlying C++ implementation provides, but e.g. `f32` is only tested with
