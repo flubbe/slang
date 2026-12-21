@@ -10,6 +10,8 @@
 
 #include <gtest/gtest.h>
 
+#include <filesystem>
+#include <fstream>
 #include <print>
 #include <sstream>
 
@@ -258,6 +260,178 @@ TEST(navigation, document_symbols_full_range_contains_selection_range)
             check(child);
         }
     }
+}
+
+TEST(navigation, find_definition_local_macro)
+{
+    const std::string source =
+      "/** Double a number. */\n"
+      "macro double! {\n"
+      "    ($x: expr) => {\n"
+      "        $x * 2;\n"
+      "    };\n"
+      "}\n"
+      "fn main() -> i32 {\n"
+      "    let value: i32 = double!(21);\n"
+      "    return value;\n"
+      "}\n";
+
+    // Position on the 'double!' invocation on line 4.
+    const auto invocation = source.find("double!", source.find("let value"));
+    ASSERT_NE(invocation, std::string::npos);
+    const auto pos = slang::lsp::offset_to_position(source, invocation);
+
+    const auto def = slang::lsp::find_definition(
+      "file:///workspace/test.sl", source, pos, {});
+
+    ASSERT_TRUE(def.has_value());
+
+    // The definition is the macro name token of the declaration.
+    const auto decl = source.find("double!");
+    ASSERT_NE(decl, std::string::npos);
+    const auto expected = slang::lsp::offset_to_position(source, decl);
+    EXPECT_EQ(def->range.start.line, expected.line);
+    EXPECT_EQ(def->range.start.character, expected.character);
+}
+
+TEST(navigation, find_references_local_macro)
+{
+    const std::string source =
+      "macro twice! {\n"
+      "    ($x: expr) => {\n"
+      "        $x + $x;\n"
+      "    };\n"
+      "}\n"
+      "fn main() -> i32 {\n"
+      "    let a: i32 = twice!(21);\n"
+      "    return a;\n"
+      "}\n";
+
+    // Position on the 'twice!' invocation on line 5.
+    const auto invocation = source.find("twice!", source.find("let a"));
+    ASSERT_NE(invocation, std::string::npos);
+    const auto pos = slang::lsp::offset_to_position(source, invocation);
+
+    const auto refs_with_decl = slang::lsp::find_references(
+      "file:///workspace/test.sl", source, pos, true);
+    EXPECT_EQ(refs_with_decl.size(), 2U);    // declaration + invocation
+
+    const auto refs_without_decl = slang::lsp::find_references(
+      "file:///workspace/test.sl", source, pos, false);
+    EXPECT_EQ(refs_without_decl.size(), 1U);    // invocation only
+}
+
+TEST(navigation, find_definition_imported_macro)
+{
+    const auto temp_dir =
+      std::filesystem::temp_directory_path() / "slang_nav_macro_test";
+    std::filesystem::create_directories(temp_dir);
+    {
+        std::ofstream out(temp_dir / "macromod.sl", std::ios::binary);
+        out << "/**\n"
+            << " * Double a number.\n"
+            << " */\n"
+            << "macro double! {\n"
+            << "    ($x: expr) => {\n"
+            << "        $x * 2;\n"
+            << "    };\n"
+            << "}\n";
+    }
+
+    const std::string source =
+      "import macromod;\n"
+      "fn main() -> i32 {\n"
+      "    let value: i32 = macromod::double!(21);\n"
+      "    return value;\n"
+      "}\n";
+
+    // Position on the 'double!' invocation on line 2.
+    const auto invocation = source.find("double!");
+    ASSERT_NE(invocation, std::string::npos);
+    const auto pos = slang::lsp::offset_to_position(source, invocation);
+
+    const auto def = slang::lsp::find_definition(
+      "file:///workspace/test.sl", source, pos, {temp_dir.string()});
+
+    ASSERT_TRUE(def.has_value());
+    EXPECT_EQ(
+      def->uri,
+      slang::lsp::file_uri_from_path(temp_dir / "macromod.sl"));
+
+    std::filesystem::remove_all(temp_dir);
+}
+
+TEST(navigation, find_definition_import_statement)
+{
+    const auto temp_dir =
+      std::filesystem::temp_directory_path() / "slang_nav_import_stmt_test";
+    std::filesystem::create_directories(temp_dir / "math");
+    {
+        std::ofstream out(temp_dir / "std.sl", std::ios::binary);
+        out << "fn println(v: i32) -> void\n"
+            << "{\n"
+            << "    return;\n"
+            << "}\n";
+    }
+    {
+        std::ofstream out(temp_dir / "math" / "geom.sl", std::ios::binary);
+        out << "struct Point { x: i32 }\n";
+    }
+
+    // Single-segment module: clicking the module name in 'import std;'
+    // goes to the module's source file.
+    {
+        const std::string source =
+          "import std;\n"
+          "fn main() -> void {\n"
+          "    std::println(1);\n"
+          "}\n";
+
+        const auto module_word = source.find("std;");
+        ASSERT_NE(module_word, std::string::npos);
+        const auto pos =
+          slang::lsp::offset_to_position(source, module_word);
+
+        const auto def = slang::lsp::find_definition(
+          "file:///workspace/test.sl", source, pos, {temp_dir.string()});
+
+        ASSERT_TRUE(def.has_value());
+        EXPECT_EQ(
+          def->uri,
+          slang::lsp::file_uri_from_path(temp_dir / "std.sl"));
+        EXPECT_EQ(def->range.start.line, 0U);
+        EXPECT_EQ(def->range.start.character, 0U);
+    }
+
+    // Multi-segment module: any segment of the import path resolves to the
+    // imported module's source file.
+    {
+        const std::string source =
+          "import math::geom;\n"
+          "fn main() -> void\n"
+          "{\n"
+          "    return;\n"
+          "}\n";
+
+        for(const std::size_t segment:
+            {source.find("math"), source.find("geom")})
+        {
+            ASSERT_NE(segment, std::string::npos);
+            const auto pos =
+              slang::lsp::offset_to_position(source, segment);
+
+            const auto def = slang::lsp::find_definition(
+              "file:///workspace/test.sl", source, pos, {temp_dir.string()});
+
+            ASSERT_TRUE(def.has_value());
+            EXPECT_EQ(
+              def->uri,
+              slang::lsp::file_uri_from_path(
+                temp_dir / "math" / "geom.sl"));
+        }
+    }
+
+    std::filesystem::remove_all(temp_dir);
 }
 
 }    // namespace

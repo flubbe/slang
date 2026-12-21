@@ -4,7 +4,7 @@
  * Control flow graph simplification tests.
  *
  * \author Felix Lubbe
- * \copyright Copyright (c) 2025
+ * \copyright Copyright (c) 2026
  * \license Distributed under the MIT software license (see accompanying LICENSE.txt).
  */
 
@@ -54,7 +54,7 @@ TEST(opt_cfg, remove_unreachable_blocks)
             return 13;
 
             let i: i32 = 123;
-            if(i == 123)
+            if i == 123
             {
                 return -1;
             }
@@ -115,8 +115,8 @@ TEST(opt_cfg, while_loop_unreachable_blocks)
           "const b: i32 = 2;\n"
           "fn test() -> i32\n"
           "{\n"
-          "    while(a > 0 && b == 2) {\n"
-          "        if(a < 2)\n"
+          "    while a > 0 && b == 2 {\n"
+          "        if a < 2\n"
           "        {\n"
           "            return 1;\n"
           "        }\n"
@@ -182,7 +182,7 @@ TEST(opt_cfg, while_empty_blocks)
         const std::string test_input =
           "fn test() -> i32\n"
           "{\n"
-          "    while(1) {\n"
+          "    while 1 {\n"
           "        break;\n"
           "        return 1;\n"    // unreachable (all blocks terminated)
           "    }\n"
@@ -246,7 +246,7 @@ TEST(opt_cfg, while_merge_blocks)
           "fn test() -> i32\n"
           "{\n"
           "    let a: i32 = 1;\n"
-          "    while(1) {\n"
+          "    while 1 {\n"
           "        a = a + 1;\n"
           "        break;\n"
           "    }\n"

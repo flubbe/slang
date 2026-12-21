@@ -322,6 +322,9 @@ void threshold_bytes(si::context& ctx, si::operand_stack& stack);
 /** Growth factor for the live set that triggers a GC run. */
 void growth_factor(si::context& ctx, si::operand_stack& stack);
 
+/** Get the number of GC runs since startup. */
+void run_count(si::context& ctx, si::operand_stack& stack);
+
 }    // namespace gci
 
 }    // namespace slang::runtime

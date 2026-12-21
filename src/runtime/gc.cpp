@@ -71,4 +71,11 @@ void growth_factor(si::context& ctx, si::operand_stack& stack)
       ctx.get_gc().growth_factor());
 }
 
+void run_count(si::context& ctx, si::operand_stack& stack)
+{
+    stack.push_cat1(
+      static_cast<std::int32_t>(
+        ctx.get_gc().run_count()));
+}
+
 }    // namespace slang::runtime::gci

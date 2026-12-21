@@ -4,13 +4,12 @@
  * The parser. Generates an AST from a token stream.
  *
  * \author Felix Lubbe
- * \copyright Copyright (c) 2025
+ * \copyright Copyright (c) 2026
  * \license Distributed under the MIT software license (see accompanying LICENSE.txt).
  */
 
 #pragma once
 
-#include <functional>
 #include <optional>
 #include <stdexcept>
 #include <string_view>
@@ -131,15 +130,17 @@ protected:
     /** Token buffer. */
     std::optional<token> current_token{std::nullopt};
 
-    /** Whether we are parsing a native function declaration. Enables untyped array parsing. */
-    bool parsing_native{false};
-
-    /** Directive stack with entries `(name, restore_function)`. */
-    std::vector<
-      std::pair<
-        token,
-        std::function<void(void)>>>
-      directive_stack{};
+    /**
+     * Whether struct initializers are currently disallowed.
+     *
+     * Set while parsing the condition of an `if`/`while` statement: the
+     * condition is an "expression except struct initializer", so that a
+     * '{' following the condition starts the statement's block instead
+     * of a struct initializer. The restriction is lifted inside balanced
+     * delimiters (parentheses, brackets), where the ambiguity with a
+     * following block cannot arise.
+     */
+    bool no_struct_initializer{false};
 
     /** Completion hint, see `completion_hint`. Disabled by default. */
     completion_hint completion{};
@@ -149,6 +150,19 @@ protected:
       std::size_t opening_index,
       std::string_view opening,
       std::string_view closing) const;
+
+    /**
+     * Check whether the current '{' definitely starts a struct
+     * initializer: '{' identifier ',' or '{' identifier ':' cannot
+     * start a block (cf. Rust's `is_likely_struct_lit`), so the braces
+     * must belong to a struct initializer. Braces that are ambiguous
+     * with a block (e.g. '{' literal ... '}') are not detected; the
+     * '{' then starts a block.
+     *
+     * @return Returns true if the braces following an identifier
+     *     definitely start a struct initializer rather than a block.
+     */
+    bool starts_struct_initializer() const;
 
     /** Copy a half-open range from the parser-owned source token stream. */
     token_stream copy_token_range(
@@ -330,11 +344,19 @@ protected:
         int prec,
         std::unique_ptr<ast::expression> lhs);
 
-    /** Parse a unary operator expression. */
+    /**
+     * Parse a unary operator expression.
+     *
+     * @param allow_type_cast Whether an `as` type cast may follow the
+     *     expression. Casts bind looser than the unary operators
+     *     (`-x as T` is `(-x) as T`), so the operand of a unary
+     *     operator is parsed with casts disallowed; the cast then
+     *     applies to the whole unary expression.
+     */
     std::unique_ptr<
       ast::expression>
       parse_unary(
-        bool ignore_type_cast = false);
+        bool allow_type_cast = true);
 
     /** Parse the new operator. */
     std::unique_ptr<
@@ -351,6 +373,19 @@ protected:
       ast::expression>
       parse_access_expression(
         std::unique_ptr<ast::expression> lhs);
+
+    /**
+     * Parse the postfix chain of an expression: member access
+     * (`.field`) and subscripts (`[expr]`), left to right.
+     *
+     * @param span The span to attach to subscript expressions.
+     * @param expr The expression the chain applies to.
+     */
+    std::unique_ptr<
+      ast::expression>
+      parse_postfix_chain(
+        source_span span,
+        std::unique_ptr<ast::expression> expr);
 
     /** Parse literal expression. */
     std::unique_ptr<
@@ -407,15 +442,6 @@ protected:
     std::unique_ptr<
       ast::macro_rule>
       parse_macro_rule();
-
-    /** Push a directive onto the directive stack. */
-    void push_directive(
-      const token& name,
-      const std::vector<
-        std::pair<token, token>>& args);
-
-    /** Pop last directive from directive stack. */
-    void pop_directive();
 
 public:
     /** Default constructor. */

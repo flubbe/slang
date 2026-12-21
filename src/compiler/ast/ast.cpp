@@ -153,6 +153,11 @@ macro_invocation* expression::as_macro_invocation()
     throw internal_error{span, "Expression is not a macro invocation."};
 }
 
+const macro_invocation* expression::as_macro_invocation() const
+{
+    throw internal_error{span, "Expression is not a macro invocation."};
+}
+
 literal_expression* expression::as_literal()
 {
     throw internal_error{span, "Expression is not a literal."};
@@ -2562,7 +2567,27 @@ std::optional<ty::type_id> variable_declaration_expression::type_check(
 
     if(expr)
     {
-        auto rhs = expr->type_check(ctx, env);
+        std::optional<ty::type_id> rhs;
+        if(expr->is_empty_array_initializer())
+        {
+            // An empty array initializer has no elements to infer an
+            // element type from; it takes the declared array type.
+            if(!type->is_array())
+            {
+                throw ty::type_error{
+                  expr->get_span(),
+                  "Empty array initializer requires an array-typed declaration."}
+                  .with_label("empty array initializer")
+                  .with_help("use `new <type>[0]` to create an empty array");
+            }
+
+            rhs = annotated_type_id;
+        }
+        else
+        {
+            rhs = expr->type_check(ctx, env);
+        }
+
         if(!rhs.has_value())
         {
             throw internal_error{
@@ -2878,9 +2903,15 @@ std::optional<ty::type_id> array_initializer_expression::type_check(
 
     if(!element_type.has_value())
     {
-        throw internal_error{
+        // No elements to infer an element type from. Declarations of an
+        // empty initializer take the declared array type before reaching
+        // this point; anything else (e.g. `return [];`) cannot be typed.
+        throw ty::type_error{
           span,
-          "Initializer expression has no type."};
+          "Cannot infer the type of an empty array initializer."}
+          .with_help(
+            "initialize a declared variable directly "
+            "(e.g. `let x: i32[] = [];`) or use `new <type>[0]`");
     }
 
     expr_type = ctx.get_array(element_type.value(), 1);
@@ -2893,11 +2924,16 @@ std::string array_initializer_expression::to_string() const
 {
     std::string ret = "ArrayInitializer(exprs=(";
 
-    for(std::size_t i = 0; i < exprs.size() - 1; ++i)
+    if(!exprs.empty())
     {
-        ret += std::format("{}, ", exprs[i]->to_string());
+        for(std::size_t i = 0; i < exprs.size() - 1; ++i)
+        {
+            ret += std::format("{}, ", exprs[i]->to_string());
+        }
+        ret += exprs.back()->to_string();
     }
-    ret += std::format("{}))", exprs.back()->to_string());
+
+    ret += "))";
 
     return ret;
 }

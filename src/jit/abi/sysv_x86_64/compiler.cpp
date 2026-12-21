@@ -1766,6 +1766,27 @@ bool has_pending_exception(
            && frame->pending_exception != nullptr;
 }
 
+void run_gc_safepoint(
+  stack_frame* frame) noexcept
+{
+    try
+    {
+        if(frame != nullptr
+           && frame->gc != nullptr
+           && frame->gc->is_run_requested())
+        {
+            frame->gc->run();
+        }
+    }
+    catch(...)
+    {
+        if(frame->pending_exception == nullptr)
+        {
+            frame->pending_exception = std::current_exception();
+        }
+    }
+}
+
 template<typename T>
 T divide_or_remainder(
   T dividend,
@@ -2052,6 +2073,44 @@ void emit_binary(
     }
 }
 
+void emit_safepoint(
+  instruction_emitter& emitter)
+{
+    const auto helper_address = reinterpret_cast<std::uintptr_t>(&run_gc_safepoint);    // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+
+    // set up parameters and call the helper.
+    emitter.mov_r64(
+      cpu_registers::RDI,
+      frame_register);
+    emitter.mov_imm64(
+      lhs_register,
+      static_cast<std::uint64_t>(helper_address));
+    emitter.call_reg(lhs_register);
+}
+
+void emit_exception_guard(
+  instruction_emitter& emitter,
+  std::vector<std::size_t>& exception_fixups)
+{
+    const auto helper_address = reinterpret_cast<std::uintptr_t>(&has_pending_exception);    // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+
+    // set up parameters and call the helper.
+    emitter.mov_r64(
+      cpu_registers::RDI,
+      frame_register);
+    emitter.mov_imm64(
+      lhs_register,
+      static_cast<std::uint64_t>(helper_address));
+    emitter.call_reg(lhs_register);
+    emitter.test_r32(
+      lhs_register,
+      lhs_register);
+
+    const auto instruction_index = emitter.code.size();
+    emitter.jcc_rel32(condition_code::not_equal);
+    exception_fixups.push_back(instruction_index);
+}
+
 }    // namespace
 
 jit_function jit_compiler::create_jit_function(
@@ -2120,18 +2179,6 @@ jit_function jit_compiler::compile(
       frame_register,
       checked_displacement(stack_member_offset));
 
-    const auto emit_exception_guard = [&]
-    {
-        emitter.mov_r64(cpu_registers::RDI, frame_register);
-        emitter.mov_imm64(
-          lhs_register,
-          reinterpret_cast<std::uintptr_t>(&has_pending_exception));    // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
-        emitter.call_reg(lhs_register);
-        emitter.test_r32(lhs_register, lhs_register);
-        exception_fixups.push_back(emitter.code.size());
-        emitter.jcc_rel32(condition_code::not_equal);
-    };
-
     /*
      * Compile bytecode.
      */
@@ -2186,6 +2233,9 @@ jit_function jit_compiler::compile(
         {
             vle_int label_id;
             input & label_id;
+
+            emit_safepoint(emitter);
+
             const auto fixup = emitter.code.size();
             emitter.jmp_rel32();
             branch_fixups.push_back(
@@ -2207,6 +2257,8 @@ jit_function jit_compiler::compile(
             vle_int then_label;
             vle_int else_label;
             input & then_label & else_label;
+
+            emit_safepoint(emitter);
 
             const auto condition_offset =
               checked_displacement(
@@ -2351,7 +2403,10 @@ jit_function jit_compiler::compile(
                 &load_string_constant));
             emitter.call_reg(lhs_register);
 
-            emit_exception_guard();
+            emit_exception_guard(
+              emitter,
+              exception_fixups);
+
             update_stack_size(
               op,
               current_stack_size,
@@ -2470,7 +2525,10 @@ jit_function jit_compiler::compile(
               reinterpret_cast<std::uintptr_t>(&execute_reference_local));    // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
             emitter.call_reg(lhs_register);
 
-            emit_exception_guard();
+            emit_exception_guard(
+              emitter,
+              exception_fixups);
+
             update_stack_size(
               op,
               current_stack_size,
@@ -2524,7 +2582,10 @@ jit_function jit_compiler::compile(
 
             if(op == opcode::adup)
             {
-                emit_exception_guard();
+                emit_exception_guard(
+                  emitter,
+                  exception_fixups);
+
                 update_stack_size(
                   op,
                   current_stack_size,
@@ -2533,7 +2594,10 @@ jit_function jit_compiler::compile(
             }
             else
             {
-                emit_exception_guard();
+                emit_exception_guard(
+                  emitter,
+                  exception_fixups);
+
                 update_stack_size(
                   op,
                   current_stack_size,
@@ -2593,7 +2657,10 @@ jit_function jit_compiler::compile(
               reinterpret_cast<std::uintptr_t>(&duplicate_stack_block));    // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
             emitter.call_reg(lhs_register);
 
-            emit_exception_guard();
+            emit_exception_guard(
+              emitter,
+              exception_fixups);
+
             update_stack_size(
               op,
               current_stack_size,
@@ -2935,7 +3002,10 @@ jit_function jit_compiler::compile(
               op,
               current_stack_size - (2 * stack_slot_size));
 
-            emit_exception_guard();
+            emit_exception_guard(
+              emitter,
+              exception_fixups);
+
             update_stack_size(
               op,
               current_stack_size,
@@ -2971,7 +3041,9 @@ jit_function jit_compiler::compile(
               op,
               current_stack_size - stack_slot_size);
 
-            emit_exception_guard();
+            emit_exception_guard(
+              emitter,
+              exception_fixups);
             break;
         }
         case opcode::newarray:
@@ -3000,7 +3072,9 @@ jit_function jit_compiler::compile(
               reinterpret_cast<std::uintptr_t>(&create_array));    // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
             emitter.call_reg(lhs_register);
 
-            emit_exception_guard();
+            emit_exception_guard(
+              emitter,
+              exception_fixups);
             break;
         }
         case opcode::new_:
@@ -3034,7 +3108,10 @@ jit_function jit_compiler::compile(
               reinterpret_cast<std::uintptr_t>(&create_struct));    // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
             emitter.call_reg(lhs_register);
 
-            emit_exception_guard();
+            emit_exception_guard(
+              emitter,
+              exception_fixups);
+
             update_stack_size(
               op,
               current_stack_size,
@@ -3070,7 +3147,9 @@ jit_function jit_compiler::compile(
               reinterpret_cast<std::uintptr_t>(&create_struct_array));    // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
             emitter.call_reg(lhs_register);
 
-            emit_exception_guard();
+            emit_exception_guard(
+              emitter,
+              exception_fixups);
             break;
         }
         case opcode::checkcast:
@@ -3102,7 +3181,9 @@ jit_function jit_compiler::compile(
                   reinterpret_cast<std::uintptr_t>(&check_cast));    // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
                 emitter.call_reg(lhs_register);
 
-                emit_exception_guard();
+                emit_exception_guard(
+                  emitter,
+                  exception_fixups);
             }
             break;
         }
@@ -3181,7 +3262,10 @@ jit_function jit_compiler::compile(
               reinterpret_cast<std::uintptr_t>(&access_field));    // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
             emitter.call_reg(lhs_register);
 
-            emit_exception_guard();
+            emit_exception_guard(
+              emitter,
+              exception_fixups);
+
             if(store)
             {
                 update_stack_size(
@@ -3216,7 +3300,10 @@ jit_function jit_compiler::compile(
               op,
               current_stack_size - input_size);
 
-            emit_exception_guard();
+            emit_exception_guard(
+              emitter,
+              exception_fixups);
+
             update_stack_size(
               op,
               current_stack_size,
@@ -3247,7 +3334,10 @@ jit_function jit_compiler::compile(
               op,
               current_stack_size - input_size);
 
-            emit_exception_guard();
+            emit_exception_guard(
+              emitter,
+              exception_fixups);
+
             update_stack_size(
               op,
               current_stack_size,
@@ -3273,7 +3363,9 @@ jit_function jit_compiler::compile(
               reinterpret_cast<std::uintptr_t>(&array_length));    // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
             emitter.call_reg(lhs_register);
 
-            emit_exception_guard();
+            emit_exception_guard(
+              emitter,
+              exception_fixups);
             break;
         }
         case opcode::invoke:
@@ -3346,7 +3438,10 @@ jit_function jit_compiler::compile(
               reinterpret_cast<std::uintptr_t>(&invoke_call_target));    // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
             emitter.call_reg(lhs_register);
 
-            emit_exception_guard();
+            emit_exception_guard(
+              emitter,
+              exception_fixups);
+
             update_stack_size(
               op,
               current_stack_size,

@@ -304,6 +304,13 @@ void runtime_setup(si::context& ctx, bool verbose)
       {
           rt::gci::growth_factor(ctx, stack);
       });
+    ctx.register_native_function(
+      "gc",
+      "run_count",
+      [&ctx](si::operand_stack& stack)
+      {
+          rt::gci::run_count(ctx, stack);
+      });
 }
 
 }    // namespace slang::commandline

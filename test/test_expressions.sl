@@ -367,6 +367,90 @@ fn test_negation() -> void {
     approx_eq((d + 6.0f64) as f32, 0.0f32, "d + 6 == 0");
 }
 
+fn test_parenthesized_member_access() -> void {
+    let obj: R = R {
+        i: 2
+    };
+    let other: R = R {
+        i: 0
+    };
+
+    // Member access and assignment on parenthesized left-hand sides.
+    std::assert((obj).i == 2, "(obj).i == 2");
+    std::assert(((obj)).i == 2, "((obj)).i == 2");
+
+    (other).i = 13;
+    ((obj)).i = 42;
+
+    std::assert((other).i == 13, "(other).i == 13");
+    std::assert(((obj)).i == 42, "((obj)).i == 42");
+
+    // Member access on a parenthesized LHS within conditions. Where the
+    // member access ends the condition, the '{' of the block directly
+    // follows the member name: the parser must not mistake it for a
+    // struct initializer of the member.
+    let count: i32 = 0;
+    if(obj).i != 0 {
+        count = 1;
+    }
+    std::assert(count == 1, "count == 1");
+
+    if(obj).i {
+        count += 1;
+    }
+    std::assert(count == 2, "count == 2");
+
+    while(obj).i {
+        ((obj)).i -= 1;
+        count += 1;
+    }
+    std::assert(((obj)).i == 0, "((obj)).i == 0");
+    std::assert(count == 44, "count == 44");
+}
+
+fn test_postfix_chain_association() -> void {
+    let obj: S = S {
+        arr: [10, 20, 30]
+    };
+    let zero: R = R {
+        i: 0
+    };
+    let nonzero: R = R {
+        i: 2
+    };
+
+    // Subscripts chain onto parenthesised access chains: `(obj).arr[i]`
+    // parses like `obj.arr[i]`.
+    std::assert((obj).arr[0] == 10, "(obj).arr[0] == 10");
+    (obj).arr[1] = 42;
+    std::assert(obj.arr[1] == 42, "(obj).arr[1] = 42");
+
+    // Chains continue after a subscript.
+    std::assert((obj).arr[0] + obj.arr[1] == 52, "chain after subscript");
+
+    // Postfix operators on parenthesised chains.
+    let r: R = R {
+        i: 5
+    };
+    let y: i32 = (r).i++;
+    std::assert(y == 5, "(r).i++ returns the old value");
+    std::assert(r.i == 6, "(r).i++ increments");
+
+    // Field access binds tighter than unary `!`: `!((r)).i` parses as
+    // `!((r).i)`, exactly like `!r.i`.
+    std::assert(!zero.i == 1, "!zero.i == 1");
+    std::assert(!((zero)).i == 1, "!((zero)).i == 1");
+    std::assert(!nonzero.i == 0, "!nonzero.i == 0");
+    std::assert(!((nonzero)).i == 0, "!((nonzero)).i == 0");
+
+    // Parenthesised subscript chains inside conditions.
+    let count: i32 = 0;
+    if(obj).arr[0] > 0 {
+        count = 1;
+    }
+    std::assert(count == 1, "condition with parenthesised subscript chain");
+}
+
 fn main(args: str[]) -> i32 {
     test_nested_evaluation0();
     test_nested_evaluation1();
@@ -382,6 +466,10 @@ fn main(args: str[]) -> i32 {
     test_modify_returned_array();
 
     test_negation();
+
+    test_parenthesized_member_access();
+
+    test_postfix_chain_association();
 
     return 0;
 }

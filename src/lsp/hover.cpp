@@ -21,10 +21,12 @@
 #include <vector>
 
 #include "compiler/collect.h"
+#include "compiler/codegen/codegen.h"
 #include "compiler/constant.h"
 #include "compiler/diagnostics.h"
 #include "compiler/lexer.h"
 #include "compiler/loader.h"
+#include "compiler/lowering.h"
 #include "compiler/macro.h"
 #include "compiler/parser.h"
 #include "compiler/resolve.h"
@@ -37,6 +39,7 @@
 #include "../utils.h"
 
 namespace ast = slang::ast;
+namespace cg = slang::codegen;
 namespace co = slang::collect;
 namespace const_ = slang::const_;
 namespace diag = slang::compiler::diagnostics;
@@ -44,6 +47,7 @@ namespace ld = slang::loader;
 namespace macro = slang::macro;
 namespace rs = slang::resolve;
 namespace sema = slang::sema;
+namespace tl = slang::lowering;
 namespace ty = slang::typing;
 namespace fs = std::filesystem;
 
@@ -374,13 +378,15 @@ const slang::token* find_declaration_token(
   const std::string& name)
 {
     static const std::set<std::string> declaration_keywords = {
-      "struct", "fn", "let", "const"};
+      "struct", "fn", "let", "const", "macro"};
 
     const slang::token* first_match = nullptr;
     for(std::size_t i = 1; i < tokens.size(); ++i)
     {
         const auto& tok = tokens[i];
-        if(tok.type != slang::token_type::identifier || tok.s != name)
+        if((tok.type != slang::token_type::identifier
+            && tok.type != slang::token_type::macro_name)
+           || tok.s != name)
         {
             continue;
         }
@@ -1153,6 +1159,13 @@ std::optional<hover_item> find_hover_info(
     const_::env constants;
     macro::env macros;
     ty::context type_context{diagnostics, uri};
+    tl::context lowering_context{type_context};
+    cg::context codegen_context{
+      environment,
+      constants,
+      lowering_context,
+      diagnostics,
+      uri};
     co::context collector{environment};
     rs::context resolver{
       environment,
@@ -1167,6 +1180,23 @@ std::optional<hover_item> find_hover_info(
         root->collect_names(collector);
         resolver.resolve_imports(loader);
         root->resolve_names(resolver);
+
+        // Expand macros before type checking, mirroring the compile driver:
+        // an unexpanded macro invocation aborts type checking (and thus
+        // hides type information for everything after it).
+        root->collect_macros(environment, macros);
+        do
+        {
+            resolver.resolve_imports(loader);
+        } while(root->expand_macros(
+          collector,
+          resolver,
+          codegen_context,
+          macros,
+          environment.syntax_contexts));
+
+        root->resolve_names(resolver);
+
         root->declare_types(type_context, environment);
         root->define_types(type_context);
         root->declare_functions(type_context, environment);
@@ -1360,6 +1390,41 @@ std::optional<hover_item> find_hover_info(
                     }
                 }
             }
+        }
+
+        if(target->is_macro_invocation())
+        {
+            const auto* macro_expr = target->as_macro_invocation();
+            const std::string qualified_name = macro_expr->get_qualified_callee_name();
+            const auto sep = qualified_name.rfind("::");
+
+            std::string doc;
+            if(sep != std::string::npos)
+            {
+                // The macro is imported: its declaration lives in the
+                // module source.
+                doc = extract_module_doc_comment(
+                  qualified_name.substr(0, sep),
+                  qualified_name.substr(sep + 2),
+                  file_manager);
+            }
+            else if(const auto* decl = find_declaration_token(
+                      tokens.data(),
+                      macro_expr->get_name()))
+            {
+                // Local macro: extract the doc comment from this file.
+                doc = extract_doc_comment(
+                        tokens.data(),
+                        decl->span)
+                        .value_or("");
+            }
+
+            return hover_item{
+              .label = macro_expr->get_name(),
+              .detail = "macro",
+              .kind = "macro",
+              .definition = std::nullopt,
+              .doc = std::move(doc)};
         }
 
         if(target->is_named_expression())

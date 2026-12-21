@@ -199,6 +199,13 @@ public:
         return false;
     }
 
+    /** Whether this is an empty array initializer ('[]'). */
+    [[nodiscard]]
+    virtual bool is_empty_array_initializer() const
+    {
+        return false;
+    }
+
     /**
      * Get the expression as a call expression.
      *
@@ -280,6 +287,14 @@ public:
      * @throws Throws a `internal_error` if the expression is not a macro invocation.
      */
     virtual class macro_invocation* as_macro_invocation();
+
+    /**
+     * Get the expression as a macro invocation expression.
+     *
+     * @throws Throws a `internal_error` if the expression is not a macro invocation.
+     */
+    [[nodiscard]]
+    virtual const class macro_invocation* as_macro_invocation() const;
 
     /** Whether this is a literal. */
     [[nodiscard]]
@@ -1111,6 +1126,12 @@ public:
     }
 
     [[nodiscard]]
+    const macro_invocation* as_macro_invocation() const override
+    {
+        return expr->as_macro_invocation();
+    }
+
+    [[nodiscard]]
     bool is_const_eval(const_::env& env) const override
     {
         return expr->is_const_eval(env);
@@ -1895,6 +1916,12 @@ public:
     node_identifier get_id() const override
     {
         return node_identifier::array_initializer_expression;
+    }
+
+    [[nodiscard]]
+    bool is_empty_array_initializer() const override
+    {
+        return exprs.empty();
     }
 
     [[nodiscard]] std::unique_ptr<expression> clone() const override;
@@ -3563,6 +3590,12 @@ public:
 
     [[nodiscard]]
     macro_invocation* as_macro_invocation() override
+    {
+        return this;
+    }
+
+    [[nodiscard]]
+    const macro_invocation* as_macro_invocation() const override
     {
         return this;
     }

@@ -66,7 +66,7 @@ fn test_i32_binary_operators() -> void {
     std::println("i32: <<");
     let i: i32 = 0;
     let r: i32 = 1;
-    while(i < 32) {
+    while i < 32 {
         std::assert(1 << i == r, std::string_concat(std::i32_to_string(1 << i), std::string_concat(" == ", std::i32_to_string(r))));
 
         i++;
@@ -78,7 +78,7 @@ fn test_i32_binary_operators() -> void {
     std::println("i32: >>");
     i = 0;
     r = 2147483647;
-    while(i < 32) {
+    while i < 32 {
         std::assert(0x7fffffff >> i == r, std::string_concat(std::i32_to_string(0x7fffffff >> i), std::string_concat(" == ", std::i32_to_string(r))));
 
         i++;
@@ -90,7 +90,7 @@ fn test_i64_binary_operators() -> void {
     std::println("i64: <<");
     let i: i32 = 0;
     let r: i64 = 1 as i64;
-    while(i < 32) {
+    while i < 32 {
         std::assert(1 as i64 << i == r, std::format!("shl {}", i));
 
         i++;
@@ -106,7 +106,7 @@ fn test_i64_binary_operators() -> void {
     std::println("i64: >>");
     i = 0;
     r = 9223372036854775807i64;
-    while(i < 64) {
+    while i < 64 {
         std::assert(9223372036854775807i64 >> i == r, std::format!("i: {}", i));
 
         i++;

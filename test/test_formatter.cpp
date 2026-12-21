@@ -124,12 +124,12 @@ TEST(formatter, format_file_in_place_reports_changes)
 TEST(formatter, format_text_formats_nested_blocks)
 {
     const std::string input =
-      "fn main()->void{if(1<2){while(3>2){let x:i32=1;}}}";
+      "fn main()->void{if 1<2{while 3>2{let x:i32=1;}}}";
 
     const std::string expected =
       "fn main() -> void {\n"
-      "    if(1 < 2) {\n"
-      "        while(3 > 2) {\n"
+      "    if 1 < 2 {\n"
+      "        while 3 > 2 {\n"
       "            let x: i32 = 1;\n"
       "        }\n"
       "    }\n"
@@ -610,7 +610,7 @@ TEST(formatter, golden_examples_exact_output_and_idempotence)
        "    let strs: str[] = [\"This\", \"is\", \"a\", \"loop!\"];\n"
        "\n"
        "    let i: i32 = 0;\n"
-       "    while(i < strs.length) {\n"
+       "    while i < strs.length {\n"
        "        std::println(strs[i]);\n"
        "        i++;\n"
        "    }\n"
