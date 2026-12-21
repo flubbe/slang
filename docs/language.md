@@ -259,6 +259,12 @@ Built-in types are
   ```
   **Note:** Arrays are one-dimensional.
 
+**Note:** A trailing comma is allowed in delimited lists: struct initializer
+lists, function parameter lists, struct member lists, call argument lists,
+and array literals (cf. Rust). For example, `S { x: 1, }`,
+`fn f(a: i32,) -> i32 { ... }` and `f(1, 2,)` are equivalent to their
+counterparts without the trailing comma.
+
 **Note:** The internal formats of numbers are not fixed right now. The implementation
 uses whatever the underlying C++ implementation provides, but e.g. `f32` is only tested with
 `IEEE754` format.

@@ -1488,8 +1488,20 @@ std::unique_ptr<ast::expression> parser::parse_identifier_expression()
                       "Expected ')' or ','.");
                 }
 
-                argument_separators.emplace_back(*current_token);
+                const token separator = *current_token;
                 get_next_token();
+
+                // A trailing comma before ')' is allowed (cf. Rust).
+                // It is not recorded as an argument separator so that
+                // the separator count keeps matching the argument
+                // count for macro token expansion.
+                if(current_token->s == ")")
+                {
+                    argument_closing_delimiter = *current_token;
+                    break;
+                }
+
+                argument_separators.emplace_back(std::move(separator));
             }
         }
         else
@@ -1604,6 +1616,13 @@ std::unique_ptr<ast::expression> parser::parse_identifier_expression()
                       "Expected '}' or ','.");
                 }
                 get_next_token();
+
+                // A trailing comma before '}' is allowed
+                // (cf. Rust).
+                if(current_token->s == "}")
+                {
+                    break;
+                }
             }
         }
         get_next_token();    // skip "}"

@@ -1820,6 +1820,29 @@ TEST(parser, empty_array_initializer)
     }
 }
 
+TEST(parser, trailing_commas)
+{
+    // Trailing commas are allowed in delimited lists (cf. Rust):
+    // array literals, struct initializers, call arguments, function
+    // parameter lists and struct definitions.
+    const std::string test_input =
+      "struct S {\n"
+      " a: i32\n"
+      "};\n"
+      "fn test(a: i32, b: i32,) -> i32\n"
+      "{\n"
+      " let arr: i32[] = [1, 2, 3,];\n"
+      " let s: S = S {\n"
+      "  a: 1,\n"
+      " };\n"
+      " return test(1, 2,);\n"
+      "}";
+
+    slang::parser parser;
+    EXPECT_NO_THROW(parser.parse(
+      slang::lexer::lex(test_input)));
+}
+
 TEST(parser, struct_cast)
 {
     {
