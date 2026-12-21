@@ -3,7 +3,7 @@
   "displayName": "Slang Language Support",
   "publisher": "flubbe",
   "description": "Language support for the Slang scripting language",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "repository": {
     "type": "git",
     "url": "https://github.com/flubbe/slang.git"
@@ -64,14 +64,28 @@
   "main": "./out/extension.js",
   "scripts": {
     "build": "tsc",
-    "watch": "tsc --watch"
+    "watch": "tsc --watch",
+    "lint": "eslint src",
+    "format": "prettier --write .",
+    "format-check": "prettier --check .",
+    "check-grammar": "node scripts/check-grammar.js"
   },
   "dependencies": {
     "vscode-languageclient": "^9.0.1"
   },
   "devDependencies": {
+    "@eslint/js": "^9.39.0",
     "@types/node": "^16.x",
     "@types/vscode": "^1.85.0",
-    "typescript": "^5.9.3"
+    "eslint": "^9.39.0",
+    "prettier": "^3.6.0",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.50.0",
+    "vscode-oniguruma": "^2.0.1",
+    "vscode-textmate": "^9.4.1"
+  },
+  "prettier": {
+    "singleQuote": true,
+    "printWidth": 100
   }
 }
