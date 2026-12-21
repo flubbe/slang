@@ -94,15 +94,20 @@ Ignoring comments, a program consists of:
 
       3. `if` statements:
          ```
-         if(<condition>)
+         if <condition>
          <if-block>
          [else <else-block>]
          ```
+         Parentheses around `<condition>` are optional. `<condition>` is
+         an expression, except that a struct initializer may not appear
+         at its top level; surround such an initializer with parentheses,
+         e.g. `if (S { x: 1 }).x > 0 { ... }`.
       4. `while` statement:
          ```
-         while(<condition>)
+         while <condition>
          <while-block>
          ```
+         Parentheses around `<condition>` are optional (as for `if`).
       5. `break` and `continue` statements:
          Break or continue a `while` loop.
       6. `return [<expression>]`: Return from a function.

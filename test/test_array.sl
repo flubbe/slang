@@ -6,7 +6,7 @@ fn test_builtin() -> void {
     std::assert(strs.length == 4, "strs.length == 4");
 
     let i: i32 = 0;
-    while(i < strs.length) {
+    while i < strs.length {
         std::println(strs[i]);
         i++;
     }
@@ -54,7 +54,7 @@ fn test_custom2() -> void {
     std::assert(arr.length == 6, "arr.length == 6");
 
     let i: i32 = 0;
-    while(i < arr.length - 1) {
+    while i < arr.length - 1 {
         arr[i] = std::i32s {
             0
         };
@@ -68,7 +68,7 @@ fn test_custom2() -> void {
     arr[arr.length - 1].value = 123;
 
     i = 0;
-    while(i < arr.length - 1) {
+    while i < arr.length - 1 {
         std::assert(arr[i].value == i, "arr[i].value == i");
         i++;
     }
@@ -130,11 +130,21 @@ fn test_array_copy() -> void {
     std::assert(arr1[2].f == arr2[2].f, "arr1[2].f == arr2[2].f");
 }
 
+fn test_empty() -> void {
+    let a: i32[] = [];
+    std::assert(a.length == 0, "empty array");
+
+    let b: i32[] = [1, 2, 3,];
+    std::assert(b.length == 3, "trailing-comma array length");
+    std::assert(b[2] == 3, "trailing-comma element");
+}
+
 fn main(args: str[]) -> i32 {
     test_builtin();
     test_custom();
     test_custom2();
     test_array_copy();
+    test_empty();
 
     return 0;
 }

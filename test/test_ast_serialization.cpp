@@ -4,7 +4,7 @@
  * AST serialization tests.
  *
  * \author Felix Lubbe
- * \copyright Copyright (c) 2025
+ * \copyright Copyright (c) 2026
  * \license Distributed under the MIT software license (see accompanying LICENSE.txt).
  */
 
@@ -284,7 +284,7 @@ AST_SERIALIZATION_TEST(
   "import std;\n"
   "fn test_if_else(a: i32) -> i32\n"
   "{\n"
-  " if(a > 0)\n"
+  " if a > 0\n"
   " {\n"
   "  return 1;\n"
   " }\n"
@@ -295,7 +295,7 @@ AST_SERIALIZATION_TEST(
   "}\n"
   "fn conditional_hello_world(a: f64) -> void\n"
   "{\n"
-  " if(a > 2.5)\n"
+  " if a > 2.5\n"
   " {\n"
   "  std::println(\"Hello, World!\");\n"
   " }\n"
@@ -306,7 +306,7 @@ AST_SERIALIZATION_TEST(
   "}\n"
   "fn no_else(a: i32) -> void\n"
   "{\n"
-  " if(a > 0)\n"
+  " if a > 0\n"
   " {\n"
   "  std::println(\"a>0\");\n"
   " }\n"
@@ -320,7 +320,7 @@ AST_SERIALIZATION_TEST(
   "fn main() -> void\n"
   "{\n"
   " let i: i32 = 0;\n"
-  " while(i < 10)\n"
+  " while i < 10\n"
   " {\n"
   "  std::println(\"Hello, World!\");\n"
   "  i += 1;\n"
@@ -334,7 +334,7 @@ AST_SERIALIZATION_TEST(
   "fn main_b() -> void\n"
   "{\n"
   " let i: i32 = 0;\n"
-  " while(i < 10)\n"
+  " while i < 10\n"
   " {\n"
   "  std::println(\"Hello, World!\");\n"
   "  i += 1;\n"
@@ -344,7 +344,7 @@ AST_SERIALIZATION_TEST(
   "fn main_c() -> void\n"
   "{\n"
   " let i: i32 = 0;\n"
-  " while(i < 10)\n"
+  " while i < 10\n"
   " {\n"
   "  std::println(\"Hello, World!\");\n"
   "  i = 10;\n"
