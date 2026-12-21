@@ -205,9 +205,11 @@ Ignoring comments, a program consists of:
       looked up on the type. Since no receiver is passed implicitly, any
       first parameter (e.g. `self`) must be provided explicitly.
 
-    Multiple impl blocks for the same type are allowed. Methods are resolved
-    within the module declaring them; cross-module method calls are not yet
-    supported. Only struct types can have methods (built-in types cannot).
+    Multiple impl blocks for the same type are allowed. Methods can only be
+    implemented in the module that defines the type — an `impl` block for a
+    type from another module is rejected. Methods are resolved within the
+    module declaring them; cross-module method calls are not yet supported.
+    Only struct types can have methods (built-in types cannot).
 
     ### Example
 

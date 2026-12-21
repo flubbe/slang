@@ -5838,6 +5838,27 @@ std::optional<ty::type_id> impl_block_expression::type_check(
     const auto type_id = ctx.get_type(type_name.s);
     if(!type_id.has_value())
     {
+        // NOTE Types are only looked up by name, and imported types are
+        //      registered under their qualified name, so a foreign type
+        //      is not found here. Report the home-module rule explicitly.
+        const std::string suffix = std::format("::{}", type_name.s);
+        const bool exists_qualified = std::ranges::any_of(
+          ctx.get_type_names(),
+          [&suffix](const std::string& name)
+          {
+              return name.ends_with(suffix);
+          });
+        if(exists_qualified)
+        {
+            throw ty::type_error{
+              type_name.span,
+              std::format(
+                "Methods for type '{}' can only be implemented in the "
+                "module defining it; cross-module impl blocks are not "
+                "supported.",
+                type_name.s)};
+        }
+
         throw ctx.make_type_not_found_error(type_name.span, type_name.s);
     }
 
@@ -6001,8 +6022,15 @@ std::optional<ty::type_id> call_expression::type_check(
                 ctx.to_string(receiver_type.value()))};
         }
 
+        // NOTE Lookup by the type's canonical name: imported types carry
+        //      their qualified name (e.g. 'geom::point::Point'), so a
+        //      method of a local struct with the same bare name cannot be
+        //      picked up for a receiver from another module. Local structs
+        //      are keyed under their bare name.
+        const std::string type_key = si->qualified_name.value_or(si->name);
+
         std::optional<sema::symbol_id> method_symbol_id;
-        if(const auto type_it = env.method_map.find(si->name);
+        if(const auto type_it = env.method_map.find(type_key);
            type_it != env.method_map.end())
         {
             if(const auto method_it = type_it->second.find(callee.s);
@@ -6018,7 +6046,7 @@ std::optional<ty::type_id> call_expression::type_check(
               span,
               std::format(
                 "Type '{}' has no method '{}'.",
-                si->name,
+                type_key,
                 callee.s)};
         }
 

@@ -360,6 +360,20 @@ set_tests_properties("slang impl wrong receiver type"
     FIXTURES_REQUIRED needs_std
     FAIL_REGULAR_EXPRESSION "Type 'Other' has no method 'sum'")
 
+add_my_test("slang impl imported receiver fail" slang compile test/fail/test_impl_imported_receiver_fail --search-path test)
+set_tests_properties("slang impl imported receiver fail"
+    PROPERTIES
+    WILL_FAIL TRUE
+    FIXTURES_REQUIRED "needs_std;slang structs (default, compile)"
+    FAIL_REGULAR_EXPRESSION "Type 'test_structs::L' has no method 'grab'")
+
+add_my_test("slang impl foreign type fail" slang compile test/fail/test_impl_foreign_type_fail)
+set_tests_properties("slang impl foreign type fail"
+    PROPERTIES
+    WILL_FAIL TRUE
+    FIXTURES_REQUIRED needs_std
+    FAIL_REGULAR_EXPRESSION "can only be implemented in the module defining it")
+
 add_compile_exec_test("slang conversions" TRUE test/test_conversions)
 add_jit_compile_test("slang conversions" TRUE test/test_conversions)
 

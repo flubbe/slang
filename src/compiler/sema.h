@@ -259,6 +259,13 @@ struct env
      * under the qualified name `<Type>::<method>`, and are resolved either
      * by receiver type (method call syntax) or by qualified name
      * (`Type::method(...)`).
+     *
+     * Keys are the type's canonical name: the bare name for types declared
+     * in the current module, and the qualified name (e.g.,
+     * `geom::point::Point`) for imported types. Method call resolution
+     * looks the receiver's canonical name up here, so methods of a local
+     * type can never be picked up for a receiver from another module that
+     * happens to share the bare name.
      */
     std::unordered_map<
       std::string,
