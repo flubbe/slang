@@ -1370,12 +1370,16 @@ std::unique_ptr<ast::expression> parser::parse_new()
 }
 
 // Whether the current '{' definitely starts a struct initializer:
-// '{' identifier ',' or '{' identifier ':' cannot start a block (cf.
-// Rust's `is_likely_struct_lit`), so the braces must belong to a struct
-// initializer. Used for the diagnostic when a struct initializer
-// appears where it is disallowed (e.g. the top level of an
-// `if`/`while` condition). Braces ambiguous with a block (e.g.
-// '{' literal ... '}') are not detected — the '{' then starts a block.
+// (cf. Rust's `is_likely_struct_lit`)
+// - '{' identifier ',' or '{' identifier ':' cannot start a block;
+// - a ',' at brace depth 0 before the matching '}' cannot appear in a
+//   block statement (slang has no comma expressions), so such braces
+//   must belong to a struct initializer (also covering anonymous
+//   initializers like '{' literal , ... '}').
+// Used for the diagnostic when a struct initializer appears where it
+// is disallowed (e.g. the top level of an `if`/`while` condition).
+// Braces ambiguous with a block are not detected — the '{' then
+// starts a block.
 bool parser::starts_struct_initializer() const
 {
     if(!tokens.has_value())
@@ -1389,22 +1393,49 @@ bool parser::starts_struct_initializer() const
         return false;
     }
 
-    // The current token is the '{'; look at the two tokens after it.
+    // The current token is the '{' (current_token is
+    // (*tokens)[token_index - 1]); look at the two tokens after it:
+    // '{' identifier ',' or '{' identifier ':' cannot start a block.
     const std::size_t after_open = token_index;         // first token after '{'
     const std::size_t after_ident = token_index + 1;    // token after that
 
-    if((*tokens)[after_open].type != token_type::identifier)
+    if(after_ident < n
+       && (*tokens)[after_open].type == token_type::identifier
+       && ((*tokens)[after_ident].s == ","
+           || (*tokens)[after_ident].s == ":"))
     {
-        return false;
+        return true;
     }
 
-    if(after_ident >= n)
+    // Scan for a ',' at brace depth 0 before the matching '}'. Blocks
+    // never contain depth-0 commas (no comma expressions), so this
+    // also detects anonymous initializers like '{' literal , ... '}'.
+    // A ':' is not checked here: blocks may contain variable
+    // declarations ('{' ... identifier ':' type ...), which would be
+    // false positives.
+    int depth{0};
+    for(std::size_t i = after_open; i < n; ++i)
     {
-        return false;
+        const std::string& s = (*tokens)[i].s;
+        if(s == "{" || s == "(" || s == "[")
+        {
+            ++depth;
+        }
+        else if(s == "}" || s == ")" || s == "]")
+        {
+            if(depth == 0)
+            {
+                return false;    // matching '}' of the initializer
+            }
+            --depth;
+        }
+        else if(depth == 0 && s == ",")
+        {
+            return true;
+        }
     }
 
-    const std::string& sep = (*tokens)[after_ident].s;
-    return sep == "," || sep == ":";
+    return false;    // unterminated; don't guess
 }
 
 // identifierexpr ::= identifier

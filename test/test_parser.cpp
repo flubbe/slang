@@ -1843,6 +1843,44 @@ TEST(parser, trailing_commas)
       slang::lexer::lex(test_input)));
 }
 
+TEST(parser, struct_initializer_diagnostic_in_condition)
+{
+    {
+        // A struct initializer at the top level of a condition gets
+        // the dedicated diagnostic, also for anonymous initializers.
+        const std::string test_input =
+          "struct S {\n"
+          " a: i32\n"
+          "};\n"
+          "fn test() -> void {\n"
+          " if S { 1, 2 }.a > 0\n"
+          " {\n"
+          "  let x: i32 = 1;\n"
+          " }\n"
+          "}";
+
+        slang::parser parser;
+        EXPECT_THROW(
+          parser.parse(slang::lexer::lex(test_input)),
+          slang::syntax_error);
+    }
+    {
+        // A block containing variable declarations must not be
+        // mistaken for a struct initializer.
+        const std::string test_input =
+          "fn test() -> void {\n"
+          " if true\n"
+          " {\n"
+          "  let x: i32 = 1;\n"
+          " }\n"
+          "}";
+
+        slang::parser parser;
+        EXPECT_NO_THROW(parser.parse(
+          slang::lexer::lex(test_input)));
+    }
+}
+
 TEST(parser, struct_cast)
 {
     {
