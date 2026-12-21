@@ -1390,7 +1390,7 @@ bool parser::starts_struct_initializer() const
     }
 
     // The current token is the '{'; look at the two tokens after it.
-    const std::size_t after_open = token_index;        // first token after '{'
+    const std::size_t after_open = token_index;         // first token after '{'
     const std::size_t after_ident = token_index + 1;    // token after that
 
     if((*tokens)[after_open].type != token_type::identifier)

@@ -1680,21 +1680,21 @@ TEST(parser, postfix_chain_association)
     // Each pair of inputs must produce the same AST.
     const std::vector<std::pair<std::string, std::string>> cases =
       {
-          // Subscript on a parenthesised access chain.
-          {"fn test() -> void {\n p.a[0] = 1;\n}",
-           "fn test() -> void {\n (p).a[0] = 1;\n}"},
-          // Field access binds tighter than unary `!`.
-          {"fn test() -> void {\n let x: i32 = !q.a;\n}",
-           "fn test() -> void {\n let x: i32 = !((q)).a;\n}"},
-          // Postfix increment.
-          {"fn test() -> void {\n p.a++;\n}",
-           "fn test() -> void {\n (p).a++;\n}"},
-          // Chain continues after a subscript.
-          {"fn test() -> void {\n let x: i32 = x[0].a;\n}",
-           "fn test() -> void {\n let x: i32 = (x)[0].a;\n}"},
-      };
+        // Subscript on a parenthesised access chain.
+        {"fn test() -> void {\n p.a[0] = 1;\n}",
+         "fn test() -> void {\n (p).a[0] = 1;\n}"},
+        // Field access binds tighter than unary `!`.
+        {"fn test() -> void {\n let x: i32 = !q.a;\n}",
+         "fn test() -> void {\n let x: i32 = !((q)).a;\n}"},
+        // Postfix increment.
+        {"fn test() -> void {\n p.a++;\n}",
+         "fn test() -> void {\n (p).a++;\n}"},
+        // Chain continues after a subscript.
+        {"fn test() -> void {\n let x: i32 = x[0].a;\n}",
+         "fn test() -> void {\n let x: i32 = (x)[0].a;\n}"},
+    };
 
-    for(const auto& [lhs, rhs] : cases)
+    for(const auto& [lhs, rhs]: cases)
     {
         slang::parser lhs_parser;
         ASSERT_NO_THROW(lhs_parser.parse(
@@ -1716,12 +1716,12 @@ TEST(parser, keyword_rejection)
         // Keywords cannot start an expression.
         const std::vector<std::string> inputs =
           {
-              "fn test() -> void {\n if return { }\n}",
-              "fn test() -> void {\n let x: i32 = 1 + let;\n}",
-              "fn test() -> void {\n let x: i32 = std::if;\n}",
-          };
+            "fn test() -> void {\n if return { }\n}",
+            "fn test() -> void {\n let x: i32 = 1 + let;\n}",
+            "fn test() -> void {\n let x: i32 = std::if;\n}",
+        };
 
-        for(const auto& input : inputs)
+        for(const auto& input: inputs)
         {
             slang::parser parser;
             EXPECT_THROW(parser.parse(
@@ -1734,12 +1734,12 @@ TEST(parser, keyword_rejection)
         // identifiers.
         const std::vector<std::string> inputs =
           {
-              "fn test() -> void {\n let i32: i32 = 1;\n}",
-              "fn test() -> void {\n let i64: i64 = 1i64;\n}",
-              "fn test() -> void {\n let f64: f64 = 1.0;\n}",
-          };
+            "fn test() -> void {\n let i32: i32 = 1;\n}",
+            "fn test() -> void {\n let i64: i64 = 1i64;\n}",
+            "fn test() -> void {\n let f64: f64 = 1.0;\n}",
+        };
 
-        for(const auto& input : inputs)
+        for(const auto& input: inputs)
         {
             slang::parser parser;
             EXPECT_THROW(parser.parse(
