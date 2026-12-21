@@ -120,7 +120,7 @@
         },
         {
           "name": "keyword.declaration.slang",
-          "match": "\\b(?:import|const|let|struct|fn|macro|new)\\b"
+          "match": "\\b(?:import|const|let|struct|fn|impl|macro|new)\\b"
         },
         {
           "name": "keyword.operator.word.slang",
@@ -160,6 +160,10 @@
         },
         {
           "name": "entity.name.type.slang",
+          "match": "(?<=impl )[A-Za-z_][A-Za-z0-9_]*"
+        },
+        {
+          "name": "entity.name.type.slang",
           "match": "(?<=: )[A-Za-z_][A-Za-z0-9_]*(?!\\w*::)|(?<=:)[A-Za-z_][A-Za-z0-9_]*(?!\\w*::)"
         },
         {
@@ -177,6 +181,10 @@
         {
           "name": "entity.name.function.call.slang",
           "match": "\\b[A-Za-z_][A-Za-z0-9_]*(?=\\s*\\()"
+        },
+        {
+          "name": "entity.name.type.slang",
+          "match": "(?<=return\\s)[A-Za-z_][A-Za-z0-9_]*(?=\\s*\\{|\\s*::|\\s*\\.)"
         }
       ]
     },
