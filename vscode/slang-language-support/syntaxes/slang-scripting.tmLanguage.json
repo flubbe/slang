@@ -120,7 +120,11 @@
         },
         {
           "name": "keyword.declaration.slang",
-          "match": "\\b(?:import|const|let|struct|fn|impl|macro|new)\\b"
+          "match": "\\b(?:import|const|let|struct|fn|impl|macro)\\b"
+        },
+        {
+          "name": "keyword.declaration.slang",
+          "match": "\\b(?<!fn )(?<!::)new\\b"
         },
         {
           "name": "keyword.operator.word.slang",

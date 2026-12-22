@@ -33,6 +33,15 @@ const defaultSamples = [
   '        return Point { };',
   '    }',
   '}',
+  // "new" is a keyword, but also a common associated-function name: the
+  // grammar must not highlight it as a keyword in `fn new(...)` or
+  // `Type::new(...)`.
+  '// @scopes entity.name.function',
+  'fn new(x: i32) -> Point {',
+  '// @scopes entity.name.function.call',
+  'return Point::new(x);',
+  '// @scopes keyword.declaration entity.name.type',
+  'let fresh: Point = new Point[1];',
   'let value: i32 = 42;',
   'let f: f64 = 1.5;',
   'std::println("hello");',
