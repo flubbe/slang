@@ -81,7 +81,5 @@ fn main(args: str[]) -> i32 {
     };
     std::assert(arr[0].sum() == 3, "arr[0].sum() == 3");
 
-    std::println("impl blocks: OK");
-
     return 0;
 }
