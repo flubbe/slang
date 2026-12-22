@@ -497,6 +497,24 @@ std::optional<sema::symbol_id> context::resolve(
           sema::symbol_type::module_);
         if(mod_symbol_id == std::nullopt)
         {
+            // NOTE The left-hand side is not a module: maybe it is a type,
+            //      i.e., an associated function `Type::method(...)` declared
+            //      in an `impl` block.
+            if(const auto type_it = sema_env.method_map.find(mod_name);
+               type_it != sema_env.method_map.end())
+            {
+                if(const auto method_it = type_it->second.find(member_name);
+                   method_it != type_it->second.end())
+                {
+                    const auto method_symbol_id = method_it->second;
+                    const auto& info = sema_env.symbol_table.at(method_symbol_id);
+                    if(info.type == type)
+                    {
+                        return method_symbol_id;
+                    }
+                }
+            }
+
             return std::nullopt;
         }
 

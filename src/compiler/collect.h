@@ -234,6 +234,13 @@ public:
         return current_scope;
     }
 
+    /** Get the semantic environment. */
+    [[nodiscard]]
+    sema::env& get_env()
+    {
+        return env;
+    }
+
     /** Get the canonical/qualified scope name. */
     [[nodiscard]]
     std::string get_canonical_scope_name(sema::scope_id id) const;

@@ -733,11 +733,14 @@ std::optional<ty::type_id> macro_expression::type_check(
 
         if(e.is_call_expression())
         {
-            if(!env.get_symbol_id(
-                     e.as_call_expression()->get_qualified_callee_name(),
-                     sema::symbol_type::function,
-                     scope_id.value())
-                  .has_value())
+            // NOTE Method calls are resolved by receiver type during type
+            //      checking, not by name.
+            if(!e.as_call_expression()->has_receiver()
+               && !env.get_symbol_id(
+                        e.as_call_expression()->get_qualified_callee_name(),
+                        sema::symbol_type::function,
+                        scope_id.value())
+                     .has_value())
             {
                 throw internal_error{
                   e.get_span(),

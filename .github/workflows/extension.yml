@@ -1,0 +1,44 @@
+name: Extension
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "vscode/slang-language-support/**"
+      - ".github/workflows/extension.yml"
+  pull_request:
+    paths:
+      - "vscode/slang-language-support/**"
+      - ".github/workflows/extension.yml"
+
+jobs:
+  extension:
+    name: Build, lint and check extension
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: vscode/slang-language-support
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build (type-check)
+        run: npm run build
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Check formatting
+        run: npm run format-check
+
+      - name: Check grammar
+        run: npm run check-grammar

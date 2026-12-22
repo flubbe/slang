@@ -54,6 +54,7 @@ std::string to_string(node_identifier node_id)
     case node_identifier::macro_expression: return "macro_expression";
     case node_identifier::translation_unit: return "translation_unit";
     case node_identifier::format_macro_expression: return "format_macro_expression";
+    case node_identifier::impl_block_expression: return "impl_block_expression";
     default:; /* fall-through */
     }
 

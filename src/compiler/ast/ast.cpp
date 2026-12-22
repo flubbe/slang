@@ -5537,8 +5537,15 @@ void function_expression::generate_code(
 
         auto ret_type = ctx.lower(prototype->get_return_type_id());
 
+        // NOTE The function is named after its symbol name, so that methods
+        //      are exported under their qualified name `<Type>::<method>`,
+        //      which the emitter uses to resolve calls.
+        const auto& fn_name = ctx.get_sema_env()
+                                .symbol_table.at(symbol_id.value())
+                                .name;
+
         cg::function* fn = ctx.create_function(
-          prototype->get_name(),
+          fn_name,
           ret_type,
           std::move(args));
 
@@ -5703,6 +5710,43 @@ void function_expression::collect_names(co::context& ctx)
     ctx.pop_scope();
 }
 
+sema::symbol_id function_expression::collect_names_as_method(
+  co::context& ctx,
+  const std::string& type_name)
+{
+    super::collect_names(ctx);
+
+    // Declare the method under the qualified name `<Type>::<method>`. The
+    // bound name is the qualified name, so that methods of different types
+    // can share a method name, and methods are not resolvable by their
+    // unqualified name.
+    token name = prototype->get_name_token();
+    const std::string qualified_name = name::qualified_name(
+      type_name,
+      name.s);
+    name.s = qualified_name;
+
+    symbol_id = ctx.declare(
+      name,
+      qualified_name,
+      sema::symbol_type::function,
+      sema::symbol_id::invalid,
+      false,
+      this);
+
+    ctx.push_scope(std::format("{}@function", qualified_name), name.span);
+    prototype->collect_names(ctx);
+
+    if(body != nullptr)
+    {
+        body->collect_names(ctx, false);
+    }
+
+    ctx.pop_scope();
+
+    return symbol_id.value();
+}
+
 std::optional<ty::type_id> function_expression::type_check(
   ty::context& ctx,
   sema::env& env)
@@ -5735,6 +5779,127 @@ void function_expression::declare_function(ty::context& ctx, sema::env& env)
 }
 
 /*
+ * impl_block_expression.
+ */
+
+std::unique_ptr<expression> impl_block_expression::clone() const
+{
+    return std::make_unique<impl_block_expression>(*this);
+}
+
+void impl_block_expression::serialize(archive& ar)
+{
+    super::serialize(ar);
+    ar & type_name;
+    ar& expression_vector_serializer{methods};
+}
+
+void impl_block_expression::generate_code(
+  cg::context& ctx) const
+{
+    for(const auto& method: methods)
+    {
+        method->generate_code(ctx);
+    }
+}
+
+void impl_block_expression::collect_names(co::context& ctx)
+{
+    super::collect_names(ctx);
+
+    // NOTE Duplicate methods are rejected by the symbol declaration (the
+    //      method symbol is bound under the qualified name
+    //      `<Type>::<method>`).
+    auto& type_methods = ctx.get_env().method_map[type_name.s];
+
+    for(auto& method: methods)
+    {
+        const std::string method_name = method->get_prototype()->get_name();
+        const auto method_symbol_id = method->collect_names_as_method(
+          ctx,
+          type_name.s);
+        type_methods[method_name] = method_symbol_id;
+    }
+}
+
+void impl_block_expression::resolve_names(rs::context& ctx)
+{
+    for(auto& method: methods)
+    {
+        method->resolve_names(ctx);
+    }
+}
+
+std::optional<ty::type_id> impl_block_expression::type_check(
+  ty::context& ctx,
+  sema::env& env)
+{
+    // Verify that the implemented type exists and is a struct.
+    const auto type_id = ctx.get_type(type_name.s);
+    if(!type_id.has_value())
+    {
+        // NOTE Types are only looked up by name, and imported types are
+        //      registered under their qualified name, so a foreign type
+        //      is not found here. Report the home-module rule explicitly.
+        const std::string suffix = std::format("::{}", type_name.s);
+        const bool exists_qualified = std::ranges::any_of(
+          ctx.get_type_names(),
+          [&suffix](const std::string& name)
+          {
+              return name.ends_with(suffix);
+          });
+        if(exists_qualified)
+        {
+            throw ty::type_error{
+              type_name.span,
+              std::format(
+                "Methods for type '{}' can only be implemented in the "
+                "module defining it; cross-module impl blocks are not "
+                "supported.",
+                type_name.s)};
+        }
+
+        throw ctx.make_type_not_found_error(type_name.span, type_name.s);
+    }
+
+    const auto& type_info = ty::throw_or(
+      ctx.get_type_info(type_id.value()),
+      std::format(
+        "Type '{}' has no type info.",
+        type_name.s));
+    if(!std::holds_alternative<ty::struct_info>(type_info.data))
+    {
+        throw ty::type_error{
+          type_name.span,
+          std::format(
+            "Cannot implement methods for non-struct type '{}'.",
+            type_name.s)};
+    }
+
+    for(auto& method: methods)
+    {
+        method->type_check(ctx, env);
+    }
+
+    return std::nullopt;
+}
+
+std::string impl_block_expression::to_string() const
+{
+    std::string ret = std::format("Impl(type={}, methods=(", type_name.s);
+    if(!methods.empty())
+    {
+        for(std::size_t i = 0; i < methods.size() - 1; ++i)
+        {
+            ret += std::format("{}, ", methods[i]->to_string());
+        }
+        ret += std::format("{}", methods.back()->to_string());
+    }
+    ret += "))";
+    return ret;
+}
+
+/*
  * call_expression.
  */
 
@@ -5748,6 +5913,7 @@ void call_expression::serialize(archive& ar)
     super::serialize(ar);
     ar & callee;
     ar& expression_vector_serializer{args};
+    ar& expression_serializer{receiver};
     ar& expression_serializer{index_expr};
     ar & return_type;
 }
@@ -5770,6 +5936,12 @@ std::unique_ptr<cg::rvalue> call_expression::emit_rvalue(
           std::format(
             "Callee '{}' has no symbol id.",
             callee.s)};
+    }
+
+    if(receiver)
+    {
+        // NOTE The receiver is passed to the method as its first argument.
+        receiver->emit_rvalue(ctx, true);
     }
 
     for(const auto& arg: args)
@@ -5804,6 +5976,11 @@ void call_expression::collect_names(co::context& ctx)
 {
     super::collect_names(ctx);
 
+    if(receiver)
+    {
+        receiver->collect_names(ctx);
+    }
+
     for(auto& arg: args)
     {
         arg->collect_names(ctx);
@@ -5819,6 +5996,63 @@ std::optional<ty::type_id> call_expression::type_check(
   ty::context& ctx,
   sema::env& env)
 {
+    std::optional<ty::type_id> receiver_type;
+
+    if(receiver)
+    {
+        // Type-check the receiver, then resolve the method by receiver type.
+        receiver_type = receiver->type_check(ctx, env);
+        if(!receiver_type.has_value())
+        {
+            throw internal_error{
+              receiver->get_span(),
+              "Receiver does not have a type."};
+        }
+
+        const auto& type_info = ty::throw_or(
+          ctx.get_type_info(receiver_type.value()),
+          "Receiver type has no type info.");
+        const auto* si = std::get_if<ty::struct_info>(&type_info.data);
+        if(si == nullptr)
+        {
+            throw ty::type_error{
+              receiver->get_span(),
+              std::format(
+                "Type '{}' does not have methods.",
+                ctx.to_string(receiver_type.value()))};
+        }
+
+        // NOTE Lookup by the type's canonical name: imported types carry
+        //      their qualified name (e.g. 'geom::point::Point'), so a
+        //      method of a local struct with the same bare name cannot be
+        //      picked up for a receiver from another module. Local structs
+        //      are keyed under their bare name.
+        const std::string type_key = si->qualified_name.value_or(si->name);
+
+        std::optional<sema::symbol_id> method_symbol_id;
+        if(const auto type_it = env.method_map.find(type_key);
+           type_it != env.method_map.end())
+        {
+            if(const auto method_it = type_it->second.find(callee.s);
+               method_it != type_it->second.end())
+            {
+                method_symbol_id = method_it->second;
+            }
+        }
+
+        if(!method_symbol_id.has_value())
+        {
+            throw ty::type_error{
+              span,
+              std::format(
+                "Type '{}' has no method '{}'.",
+                type_key,
+                callee.s)};
+        }
+
+        symbol_id = method_symbol_id;
+    }
+
     if(!symbol_id.has_value())
     {
         throw internal_error{
@@ -5861,14 +6095,33 @@ std::optional<ty::type_id> call_expression::type_check(
         return_type = function_node->get_return_type_id();
         auto arg_type_ids = function_node->get_arg_type_ids();
 
-        if(arg_type_ids.size() != args.size())
+        // NOTE For method calls, the receiver is passed as the first argument.
+        const std::size_t offset = receiver ? 1u : 0u;
+
+        if(arg_type_ids.size() != args.size() + offset)
         {
             throw ty::type_error{
               callee.span,
               std::format(
-                "Wrong number of arguments in function call. Expected {}, got {}.",
+                "Wrong number of arguments in {}call. Expected {}, got {}.",
+                receiver ? "method " : "function ",
                 arg_type_ids.size(),
-                args.size())};
+                args.size() + offset)};
+        }
+
+        if(receiver)
+        {
+            if(!ctx.are_types_compatible(
+                 arg_type_ids[0],
+                 receiver_type.value()))    // checked above
+            {
+                throw ty::type_error{
+                  receiver->get_span(),
+                  std::format(
+                    "Receiver type does not match method signature: Expected '{}', got '{}'.",
+                    ctx.to_string(arg_type_ids[0]),
+                    ctx.to_string(receiver_type.value()))};
+            }
         }
 
         for(std::size_t i = 0; i < args.size(); ++i)
@@ -5880,20 +6133,29 @@ std::optional<ty::type_id> call_expression::type_check(
                   args[i]->get_span(),
                   "Argument does not have a type."};
             }
-            if(!ctx.are_types_compatible(arg_type_ids[i], arg_type.value()))
+            if(!ctx.are_types_compatible(arg_type_ids[i + offset], arg_type.value()))
             {
                 throw ty::type_error{
                   args[i]->get_span(),
                   std::format(
                     "Type of argument {} does not match signature: Expected '{}', got '{}'.",
                     i + 1,
-                    ctx.to_string(arg_type_ids[i]),
+                    ctx.to_string(arg_type_ids[i + offset]),
                     ctx.to_string(arg_type.value()))};
             }
         }
     }
     else
     {
+        if(receiver)
+        {
+            // NOTE Methods are declared in the current module, so this
+            //      cannot happen for well-formed method calls.
+            throw internal_error{
+              span,
+              "Method call resolved to a function from another module."};
+        }
+
         // FIXME The types here should already be resolved.
 
         const auto* exp_sym = std::get<const module_::exported_symbol*>(callee_symbol_info.reference.value());
@@ -6044,7 +6306,18 @@ std::optional<ty::type_id> call_expression::type_check(
 
 std::string call_expression::to_string() const
 {
-    std::string ret = std::format("Call(callee={}, args=(", callee.s);
+    std::string ret;
+    if(receiver)
+    {
+        ret = std::format(
+          "Call(receiver={}, callee={}, args=(",
+          receiver->to_string(),
+          callee.s);
+    }
+    else
+    {
+        ret = std::format("Call(callee={}, args=(", callee.s);
+    }
     if(!args.empty())
     {
         for(std::size_t i = 0; i < args.size() - 1; ++i)

@@ -346,6 +346,34 @@ set_tests_properties("slang array init mismatch suggest"
     WILL_FAIL TRUE
     FAIL_REGULAR_EXPRESSION "all elements of an array initializer must have the same type")
 
+add_my_test("slang impl method not found" slang compile test/fail/test_impl_method_fail)
+set_tests_properties("slang impl method not found"
+    PROPERTIES
+    WILL_FAIL TRUE
+    FIXTURES_REQUIRED needs_std
+    FAIL_REGULAR_EXPRESSION "Type 'Point' has no method 'missing'")
+
+add_my_test("slang impl wrong receiver type" slang compile test/fail/test_impl_receiver_fail)
+set_tests_properties("slang impl wrong receiver type"
+    PROPERTIES
+    WILL_FAIL TRUE
+    FIXTURES_REQUIRED needs_std
+    FAIL_REGULAR_EXPRESSION "Type 'Other' has no method 'sum'")
+
+add_my_test("slang impl imported receiver fail" slang compile test/fail/test_impl_imported_receiver_fail --search-path test)
+set_tests_properties("slang impl imported receiver fail"
+    PROPERTIES
+    WILL_FAIL TRUE
+    FIXTURES_REQUIRED "needs_std;slang structs (default, compile)"
+    FAIL_REGULAR_EXPRESSION "Type 'test_structs::L' has no method 'grab'")
+
+add_my_test("slang impl foreign type fail" slang compile test/fail/test_impl_foreign_type_fail)
+set_tests_properties("slang impl foreign type fail"
+    PROPERTIES
+    WILL_FAIL TRUE
+    FIXTURES_REQUIRED needs_std
+    FAIL_REGULAR_EXPRESSION "can only be implemented in the module defining it")
+
 add_compile_exec_test("slang conversions" TRUE test/test_conversions)
 add_jit_compile_test("slang conversions" TRUE test/test_conversions)
 
@@ -477,6 +505,9 @@ add_compile_fail_test("slang struct init fail" FALSE test/test_struct_init_fail)
 
 add_compile_exec_test("slang struct import" TRUE test/test_struct_import)
 add_jit_compile_test("slang struct import" TRUE test/test_struct_import)
+
+add_compile_exec_test("slang impl blocks" TRUE test/test_impl_blocks)
+add_jit_compile_test("slang impl blocks" TRUE test/test_impl_blocks)
 
 add_compile_exec_test("slang unreachable" TRUE test/test_unreachable)
 add_jit_compile_test("slang unreachable" TRUE test/test_unreachable)
